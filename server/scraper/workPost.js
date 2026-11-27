@@ -230,4 +230,4 @@ async function workPost(context, url, opts = {}) {
   return row;
 }
 
-module.exports = { workPost, NET_ERR };
+module.exports = { workPost, readReplyPanel, NET_ERR };

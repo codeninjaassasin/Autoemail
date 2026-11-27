@@ -109,6 +109,7 @@
                   <label class="p chk"><input type="checkbox" id="loop" /><span>Loop continuously</span></label>
                   <label class="p chk"><input type="checkbox" id="useProxies" /><span>Use proxy pool</span></label>
                   <label class="p chk"><input type="checkbox" id="headless" checked /><span>Headless (uncheck to watch the browser)</span></label>
+                  <label class="p chk solve-chk" title="Adds a 🧪 button to rows without a relay. It tests one post at a time with no proxy: hcaptcha-challenger solves hCaptcha with Gemini (GEMINI_API_KEY in .env), up to 30 tests a day."><input type="checkbox" id="solveTest" /><span>Captcha solve test (hcaptcha-challenger) <small class="solve-note" id="solveNote"></small></span></label>
                 </div>
                 <div class="actions">
                   <button id="startScrape" class="btn btn--primary" type="button">Start scraping</button>

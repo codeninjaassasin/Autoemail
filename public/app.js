@@ -1153,6 +1153,7 @@ async function pollStatus() {
     if ((s.running || s.refresh.running || (s.postScrapes && s.postScrapes.active)) && typeof attachEvents === 'function') attachEvents();
     renderRefresh(s.refresh);
     applyPostScrapes(s.postScrapes);
+    applySolveTest(s.solveTest);
     // topbar live strip
     const strip = document.getElementById('livestrip');
     strip.classList.toggle('running', !!s.running);
@@ -1494,6 +1495,7 @@ function rowHtml(r) {
       : '<span class="posted-none">Not scraped</span>';
   // Any unsent post without a relay yet can be scraped now.
   const play = r.url && !r.sent && (job || !r.relay) ? playButton(r.url, job) : '';
+  const test = solveSnap.enabled && !r.sent && !r.relay ? solveButton(r.url) : '';
   const flagLabel = r.flagged ? 'Clear the red mark' : 'Mark this row red';
   const del = `<button class="del-row${r.flagged ? ' on' : ''}" ${key} data-flagged="${r.flagged ? 1 : 0}" title="${flagLabel}" aria-label="${flagLabel}" aria-pressed="${r.flagged ? 'true' : 'false'}">✕</button>`;
   const note = r.unscraped ? '' : `${r.captchaBlocked ? 'captcha ' : ''}${r.manual ? 'filled by hand ' : ''}${r.note || ''}`;
@@ -1508,7 +1510,7 @@ function rowHtml(r) {
       <td>${phones}</td>
       <td>${others.map(esc).join('<br>')}</td>
       <td><span class="note-clamp">${esc(note.trim())}</span></td>
-      <td><span class="row-actions">${play}${del}</span></td></tr>`;
+      <td><span class="row-actions">${test}${play}${del}</span></td></tr>`;
 }
 
 // The automatic draft made for this post: Drafted while it waits in Drafts,
@@ -1603,6 +1605,7 @@ tbody.addEventListener('click', async (e) => {
   if (t.classList.contains('phone-copy')) return copyPhone(t);
   if (t.classList.contains('pencil')) return openManualEditor(t);
   if (t.classList.contains('post-scrape')) return togglePostScrape(t);
+  if (t.classList.contains('solve-test')) return toggleSolveTest(t);
   if (t.classList.contains('relay-copy')) {
     try {
       await navigator.clipboard.writeText(t.dataset.copy);
@@ -2037,6 +2040,88 @@ async function togglePostScrape(btn) {
   pollStatus();
 }
 
+// --- 🧪 Captcha solve test (optional): one post, no proxy, hcaptcha-challenger + Gemini ---
+let solveSnap = { enabled: false, job: null, left: 0, cap: 30 };
+let solveKey = '';
+let mySolve = null; // url of the test started on this device: toast its result
+const SOLVE_OUTCOMES = {
+  solved: ['Solved · relay caught', 'ok'],
+  'no-captcha': ['No captcha shown', 'ok'],
+  failed: ['Not solved', 'bad'],
+  blocked: ['Blocked by Craigslist', 'bad'],
+  gone: ['Listing gone', 'bad'],
+  'no-reply': ['No reply option', 'bad'],
+  stopped: ['Stopped', 'ok'],
+  error: ['Test error', 'bad'],
+};
+function solveButton(url) {
+  const busy = solveSnap.job && solveSnap.job.url === url;
+  const label = busy ? 'Stop the captcha solve test' : 'Captcha solve test: open this post with no proxy and solve hCaptcha with hcaptcha-challenger';
+  return `<button type="button" class="solve-test${busy ? ' busy' : ''}" data-url="${esc(url)}" title="${label}" aria-label="${label}">${busy ? STOP_ICON : '<span aria-hidden="true">🧪</span>'}</button>`;
+}
+function paintSolveNote() {
+  const box = document.getElementById('solveTest');
+  if (box) box.checked = !!solveSnap.enabled;
+  const note = document.getElementById('solveNote');
+  if (!note) return;
+  if (!solveSnap.enabled) return (note.textContent = '');
+  const sv = solveSnap.solver;
+  if (sv && !sv.ready && !solveSnap.job) return (note.textContent = sv.error);
+  note.textContent = solveSnap.job ? 'testing…' : `${solveSnap.left} of ${solveSnap.cap} tests left today`;
+}
+function applySolveTest(st) {
+  if (!st) return;
+  const finished = mySolve && (!st.job || st.job.url !== mySolve) ? st.recent.find((r) => r.url === mySolve) : null;
+  if (finished) {
+    mySolve = null;
+    const [kicker, tone] = SOLVE_OUTCOMES[finished.outcome] || [finished.outcome, 'ok'];
+    showToast({ kicker: '🧪 ' + kicker, title: postTitle(finished.url), body: finished.message, tone });
+    loadContacts();
+  }
+  solveSnap = st;
+  paintSolveNote();
+  const key = `${st.enabled}|${st.job ? st.job.url : ''}`;
+  if (key !== solveKey) {
+    solveKey = key;
+    renderRows();
+  }
+}
+async function toggleSolveTest(btn) {
+  const url = btn.dataset.url;
+  const busy = solveSnap.job && solveSnap.job.url === url;
+  btn.disabled = true;
+  const res = await fetch(busy ? '/api/solve-test/stop' : '/api/solve-test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  }).catch(() => null);
+  const data = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok || !data.ok) {
+    btn.disabled = false;
+    if (!busy) showToast({ kicker: '🧪 Not started', title: postTitle(url), body: data.error || 'The server did not answer.', tone: 'bad' });
+    return;
+  }
+  if (!busy) {
+    mySolve = url;
+    solveSnap = { ...solveSnap, job: { url, rounds: 0 } };
+    attachEvents();
+  }
+  solveKey = '';
+  renderRows();
+  pollStatus();
+}
+document.getElementById('solveTest').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  const res = await fetch('/api/solve-test/enabled', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on }),
+  }).catch(() => null);
+  const data = res ? await res.json().catch(() => null) : null;
+  if (data && data.ok) applySolveTest(data);
+  else e.target.checked = !on;
+});
+
 // Pencil icon: fill a relay email or phone by hand.
 const PENCIL_ICON =
   '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M11.2 2.3l2.5 2.5-7.9 7.9-3.1.6.6-3.1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
@@ -2240,6 +2325,10 @@ function handleEvent(e) {
   } else if (e.type === 'post-scrape') {
     if (e.phase === 'start') addLog(`▶ scraping one post: ${e.url}`);
     else addLog(`▶ ${e.outcome}${e.tried ? ` (${e.tried} proxies)` : ''}: ${e.message} ${e.url}`);
+  } else if (e.type === 'solve-test') {
+    if (e.phase === 'start') addLog(`🧪 solve test started: ${e.url}`);
+    else if (e.phase === 'round') addLog(`🧪 round ${e.round}: ${e.kind} "${e.prompt}" answered in ${(e.ms / 1000).toFixed(1)} s: ${JSON.stringify(e.answer)}`);
+    else addLog(`🧪 ${e.outcome}: ${e.message} ${e.url}`);
   } else if (e.type !== 'collected') {
     addLog(JSON.stringify(e));
   }
