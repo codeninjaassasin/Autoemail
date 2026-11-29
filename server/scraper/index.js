@@ -364,12 +364,13 @@ async function runWorker(ctx, myToken) {
         // The page loaded cleanly but has no reply button: there is no relay to
         // catch, so another proxy would only see the same page.
         const noReply = !!row.noReply && proxyWorked && !!row.title;
+        if (noReply && row.repliesOff) posts.update(item.url, { repliesOff: true }); // never queue it again
         const triedCount = item.tried ? item.tried.size : item.attempts;
         if (row.relay || gone || noReply || item.terminal) {
           ctx.pending.delete(item.url); // finished — a later cycle may queue it again
           if (gone || noReply || item.terminal === 'duplicate') {
             state.dropped++;
-            emit({ type: 'dropped', url: item.url, reason: gone ? 'gone' : noReply ? 'no reply button' : item.terminal });
+            emit({ type: 'dropped', url: item.url, reason: gone ? 'gone' : noReply ? (row.repliesOff ? 'poster turned replies off' : 'no reply button') : item.terminal });
           }
         } else if (triedCount >= ctx.maxProxiesPerPost) {
           ctx.pending.delete(item.url);
@@ -524,6 +525,8 @@ async function runForever(params, onEvent = () => {}) {
               for (const url of urls) {
                 const row = stored.get(url);
                 if (seen.has(url) || ctx.pending.has(url) || (row && row.sent)) continue;
+                const known = posts.find(url);
+                if (known && known.repliesOff) continue; // poster turned replies off: no relay to catch
                 seen.add(url);
                 ctx.pending.add(url);
                 // A row marked sent/red before its first scrape is still a new post.

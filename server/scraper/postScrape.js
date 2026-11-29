@@ -235,8 +235,11 @@ async function work(job) {
         emit({ type: 'post', row: saved });
         if (saved.relay) return finish(job, 'scraped', `Relay caught after ${tried.size} ${tried.size === 1 ? 'proxy' : 'proxies'}.`);
       }
-      if (noReply && !job.finishedAt)
-        return finish(job, stored ? 'partial' : 'no-reply', `This post has no reply button, so it has no relay email to catch.${stored ? ' The phone or email in its text was saved.' : ''}`);
+      if (noReply && !job.finishedAt) {
+        if (row.repliesOff) posts.update(job.url, { repliesOff: true });
+        const why = row.repliesOff ? 'The poster turned replies off (Craigslist offers no email, call, text or chat)' : 'This post has no reply button';
+        return finish(job, stored ? 'partial' : 'no-reply', `${why}, so it has no relay email to catch.${stored ? ' The phone or email in its text was saved.' : ''}`);
+      }
     }
   };
 

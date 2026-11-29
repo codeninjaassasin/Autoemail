@@ -74,6 +74,11 @@ async function workPost(context, url, opts = {}) {
   // showing" as an unhandled rejection that crashed the server (2026-11-27).
   page.on('dialog', (d) => d.dismiss().catch(() => {}));
   let replyGated = false;
+  // Craigslist's popup step listed no way to reply (emailOk, phoneOk, textOk
+  // and chatOk all false): the poster turned replies off, so no proxy or
+  // captcha pass will ever bring a relay. Seen 2026-11-29 on 23 posts, each
+  // passed up to 9 times without a relay.
+  let repliesOff = false;
   let replyEmail = null;
   let siteKey = null;
   // The latest reply gate as Craigslist sent it (raw, never logged): the
@@ -104,7 +109,17 @@ async function workPost(context, url, opts = {}) {
       const body = await res.text();
       // Craigslist's answer to each reply step (init, popup, mailto, ...), so
       // a lost relay after a passed captcha can be traced.
-      row.replyLog.push({ t: Math.round((Date.now() - t0) / 1000), step: u.split('?')[0].split('/').pop(), status: res.status(), body: body.replace(/[0-9a-f]{20,}|[A-Za-z0-9_-]{40,}/g, '…').slice(0, 140) });
+      const entry = { t: Math.round((Date.now() - t0) / 1000), step: u.split('?')[0].split('/').pop(), status: res.status(), body: body.replace(/[0-9a-f]{20,}|[A-Za-z0-9_-]{40,}/g, '…').slice(0, 140) };
+      try {
+        const options = JSON.parse(body).options;
+        if (options && typeof options === 'object') {
+          entry.options = options; // the body above is cut short, often before the options
+          if (entry.step === 'popup' && Object.keys(options).length && !Object.values(options).some(Boolean)) repliesOff = true;
+        }
+      } catch {
+        /* not JSON */
+      }
+      row.replyLog.push(entry);
       if (/siteKey_hCaptcha/i.test(body)) {
         replyGated = true;
         const m = body.match(/"siteKey_hCaptcha"\s*:\s*"([^"]+)"/i);
@@ -176,6 +191,11 @@ async function workPost(context, url, opts = {}) {
       while (Date.now() < deadline) {
         if (replyFailed) {
           row.note = `reply blocked (${replyFailed})`;
+          break;
+        }
+        if (repliesOff) {
+          row.noReply = true; // as with no reply button: nothing to catch on any proxy
+          row.repliesOff = true;
           break;
         }
         // Once the gate passes, the panel lists option headers (email / call /
@@ -257,7 +277,7 @@ async function workPost(context, url, opts = {}) {
     if (replyEmail) {
       row.emails = [...new Set([...row.emails, replyEmail])];
       row.relay = relayFrom(row.emails) || replyEmail;
-    } else if (replyGated) {
+    } else if (replyGated && !repliesOff) {
       row.captchaBlocked = true;
     }
   } catch (err) {
