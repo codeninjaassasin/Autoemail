@@ -327,6 +327,43 @@ const cdpArgs = (port) => [`--remote-debugging-port=${port}`, '--remote-debuggin
 // data/solver-cache/local/proxy-solves.jsonl; returns a one-line summary for
 // the dashboard log.
 const SOLVE_LOG = path.join(ROOT, 'data', 'solver-cache', 'local', 'proxy-solves.jsonl');
+
+// Totals over the logged solves (scrape and ▶ visits), for the dashboard:
+// attempts, hCaptcha passes, and passes that brought the relay back. Only
+// solves from the time in totals-since.json count ({"since": ISO time});
+// write a new time there and restart the server to start the counters over.
+// The solve log itself is never trimmed.
+const SINCE_FILE = path.join(ROOT, 'data', 'solver-cache', 'local', 'totals-since.json');
+const countFrom = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(SINCE_FILE, 'utf8')).since || null;
+  } catch {
+    return null;
+  }
+})();
+const totals = { solves: 0, passed: 0, relays: 0, since: countFrom };
+try {
+  for (const line of fs.readFileSync(SOLVE_LOG, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      countSolve(JSON.parse(line));
+    } catch {
+      /* skip a broken line */
+    }
+  }
+} catch {
+  /* no log yet */
+}
+function countSolve(rec) {
+  if (countFrom && rec.at && Date.parse(rec.at) < Date.parse(countFrom)) return;
+  totals.solves++;
+  if (rec.signal === 'success') {
+    totals.passed++;
+    if (rec.relay) totals.relays++;
+  }
+  if (!totals.since && rec.at) totals.since = rec.at;
+}
+
 function recordSolvedVisit({ source, url, proxy, row, via }) {
   const rec = { at: new Date().toISOString(), source, url, proxy, signal: row.solver.signal, message: row.solver.message || '', seconds: row.solver.seconds, relay: !!row.relay, note: row.note || '', hcaptchaVia: via || null, replyLog: (row.replyLog || []).slice(-12) };
   try {
@@ -335,6 +372,7 @@ function recordSolvedVisit({ source, url, proxy, row, via }) {
   } catch {
     /* best effort */
   }
+  countSolve(rec);
   const steps = rec.replyLog.map((r) => `${r.t}s ${r.step} ${r.status}`).join(', ');
   renderReport({ source, url, proxy, signal: rec.signal, message: rec.message, seconds: rec.seconds, relay: rec.relay, rounds: row.solver.rounds, steps });
   rec.summary = `${rec.message ? `solver said: ${rec.message}; ` : ''}after the solve: ${rec.relay ? 'relay caught' : 'no relay'}; Craigslist reply steps: ${steps || 'none'}; hCaptcha loaded ${via ? `via proxy ${via.proxy}, direct ${via.direct}, pictures direct ${via.pictures}, failed ${via.failed}` : '-'}`;
@@ -381,6 +419,7 @@ function snapshot() {
     active,
     last,
     gateway: gatewayState(),
+    totals: { ...totals },
   };
 }
 

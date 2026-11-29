@@ -1157,6 +1157,35 @@ function solverPostLink(url) {
   return `<a class="live-solver-post" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}">${esc(postSlug(url))}</a>`;
 }
 const SOLVE_RESULT = { success: 'passed', failure: 'rejected by hCaptcha', timeout: 'ran out of time', challenge_execution_timeout: 'ran out of time', 'no-challenge': 'no puzzle opened', error: 'error' };
+// Stats panel: hCaptcha passes out of all solves, and relays out of passes.
+function renderSolverTotals(t) {
+  if (!t) return;
+  const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '–');
+  document.getElementById('t-hc-passed').textContent = `${t.passed} / ${t.solves} · ${pct(t.passed, t.solves)}`;
+  document.getElementById('t-solved').textContent = `${t.relays} / ${t.passed} · ${pct(t.relays, t.passed)}`;
+  const since = t.since ? ` since ${new Date(t.since).toLocaleDateString()}` : '';
+  document.getElementById('stat-hc-passed').title = `Captcha solves that passed hCaptcha: ${t.passed} of ${t.solves} solves${since}.`;
+  document.getElementById('stat-hc-relays').title = `Relays caught after the solver passed hCaptcha: ${t.relays} of ${t.passed} passes${since}.`;
+}
+
+// Top bar: green dot while the LLM endpoint (Qwen) answers, red while the
+// solvers find it down, grey before anything checked it.
+function renderEndpointDot(g) {
+  const el = document.getElementById('bar-endpoint');
+  if (!el) return;
+  el.hidden = !g;
+  if (!g) return;
+  el.classList.toggle('is-up', g.up === true);
+  el.classList.toggle('is-down', g.up === false);
+  const at = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+  el.title =
+    g.up === true
+      ? `Qwen endpoint is answering (last answer ${at(g.upAt)}).`
+      : g.up === false
+        ? `Check your endpoint: Qwen isn't working now (stopped answering ${at(g.downAt)}${g.why ? `: ${g.why.replace(/^RuntimeError: /, '').slice(0, 120)}` : ''}). The solver answers with SigLIP alone.`
+        : 'Qwen endpoint: not checked yet.';
+}
+
 // "Check your endpoint" alert: once each time the solvers find the LLM
 // gateway (Qwen) down, not again until it has worked in between.
 let gwAlertedFor = null;
@@ -1239,6 +1268,8 @@ async function pollStatus() {
     document.getElementById('t-seen').textContent = s.seenTotal ?? 0;
     document.getElementById('t-stored').textContent = s.stored;
     document.getElementById('t-relays').textContent = s.relaysCaught ?? 0;
+    renderSolverTotals(s.captchaSolver && s.captchaSolver.totals);
+    renderEndpointDot(s.captchaSolver && s.captchaSolver.gateway);
     document.getElementById('t-dropped').textContent = s.dropped;
     document.getElementById('t-parked').textContent = s.parked ?? 0;
     document.getElementById('t-gated').textContent = s.gated ?? 0;
@@ -1541,7 +1572,8 @@ function rowHtml(r) {
     : `<span class="title-clamp" title="${title}">${title}</span>`;
   const others = (r.emails || []).filter((e) => e !== r.relay && !/craigslist\.org$/i.test(e));
   const relay = r.relay
-    ? `<button type="button" class="relay-copy" data-copy="${esc(r.relay)}" title="${esc(r.relay)} — click to copy">${esc(shortRelay(r.relay))}</button>`
+    ? `<button type="button" class="relay-copy" data-copy="${esc(r.relay)}" title="${esc(r.relay)} — click to copy">${esc(shortRelay(r.relay))}</button>` +
+      (r.solvedBy === 'captcha-solver' ? `<span class="solved-tag" title="Solved by captcha solver${r.solvedAt ? ' · ' + esc(new Date(r.solvedAt).toLocaleString()) : ''}">🧩 solved</span>` : '')
     : pencilCell(r, 'relay');
   const phones = (r.phones || []).length
     ? r.phones

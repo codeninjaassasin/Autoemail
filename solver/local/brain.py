@@ -56,12 +56,16 @@ instruction. Rules:
 
 # Gateway health, shared by every solver process (each solve is a new one).
 # The gateway's /models answers at once even when its model is stuck, so the
-# only real check is a chat call. After a failed call the gateway is skipped
-# for DOWN_S seconds and the solver answers from the eye alone; that keeps a
-# dead gateway from eating 150 s of every round (seen 2026-11-28: 301 solves
-# overnight, none reached a puzzle because startup waited on the gateway).
+# only real check is a chat call. After DOWN_AFTER failed calls in a row the
+# gateway is skipped for DOWN_S seconds and the solver answers from the eye
+# alone; that keeps a dead gateway from eating 150 s of every round (seen
+# 2026-11-28: 301 solves overnight, none reached a puzzle because startup
+# waited on the gateway). One slow reply is not an outage: on 2026-11-29 every
+# failure was a busy gateway answering after 90 s, and skipping it for 5 min
+# after each one turned 157 slow calls into 3,500 unasked ones.
 STATE = Path(__file__).resolve().parents[2] / "data" / "solver-cache" / "local" / "gateway-state.json"
-DOWN_S = 300
+DOWN_S = 60
+DOWN_AFTER = 2
 CALL_TIMEOUT = 90  # a healthy call takes 20-50 s; the gateway cuts calls at about 120 s
 
 
@@ -79,9 +83,11 @@ def _state() -> dict:
 def _mark(ok: bool, why: str = "") -> None:
     s, now = _state(), time.time()
     if ok:
-        s.update(up_at=now, down_until=0, why="")
+        s.update(up_at=now, down_until=0, fails=0, why="")
     else:
-        s.update(down_at=now, down_until=now + DOWN_S, why=why[:200])
+        s.update(fails=s.get("fails", 0) + 1, miss_at=now, why=why[:200])
+        if s["fails"] >= DOWN_AFTER:
+            s.update(down_at=now, down_until=now + DOWN_S)
     try:
         STATE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STATE.with_suffix(f".{os.getpid()}.tmp")
@@ -135,10 +141,17 @@ def _chat(messages: list[dict], schema: dict, timeout: float = CALL_TIMEOUT) -> 
     try:
         out = _chat_once(messages, schema, timeout)
     except Exception as err:
-        _mark(False, f"{type(err).__name__}: {err}")
+        # a call cut short by the round's own time limit says nothing about the gateway
+        if not (timeout < CALL_TIMEOUT and _is_timeout(err)):
+            _mark(False, f"{type(err).__name__}: {err}")
         raise
     _mark(True)
     return out
+
+
+def _is_timeout(err: Exception) -> bool:
+    text = str(err).lower()
+    return isinstance(err, TimeoutError) or "timed out" in text or "(28)" in text
 
 
 def _chat_once(messages: list[dict], schema: dict, timeout: float) -> tuple[dict, float]:
@@ -196,7 +209,7 @@ def _post_with_curl(url: str, body: bytes, headers: dict, timeout: float) -> dic
         lines += [f'url = "{url}"', f'data-binary = "@{data}"', "silent", "show-error", "fail-with-body"]
         cfg.write_text("\n".join(lines) + "\n")
         cfg.chmod(0o600)
-        r = subprocess.run(["/usr/bin/curl", "-K", str(cfg), "-m", str(int(timeout))], capture_output=True, timeout=timeout + 10)
+        r = subprocess.run(["/usr/bin/curl", "-K", str(cfg), "-m", str(max(1, int(timeout)))], capture_output=True, timeout=timeout + 10)
     if r.returncode != 0:
         raise RuntimeError(f"curl to the LLM gateway failed ({r.returncode}): {(r.stdout or r.stderr)[:200]!r}")
     return json.loads(r.stdout)
@@ -232,20 +245,20 @@ PICK_SCHEMA = {
 }
 
 
-def words_for(prompt: str) -> tuple[list[str], float]:
+def words_for(prompt: str, timeout: float = CALL_TIMEOUT) -> tuple[list[str], float]:
     msg = (
         f'An image puzzle says: "{prompt}".\n'
         "List 25 short object names (1 to 3 words each) that are likely to be drawn in it: "
         "things that answer the instruction and common look-alike distractors."
     )
-    res, s = _chat([{"role": "user", "content": msg}], WORDS_SCHEMA)
+    res, s = _chat([{"role": "user", "content": msg}], WORDS_SCHEMA, timeout)
     return [w for w in res.get("words", []) if isinstance(w, str)][:40], s
 
 
-def decide(prompt: str, kind: str, n: int, report: str) -> tuple[list[int], str, float]:
+def decide(prompt: str, kind: str, n: int, report: str, timeout: float = CALL_TIMEOUT) -> tuple[list[int], str, float]:
     layout = "a 3x3 grid of tiles" if kind == "grid" else "one picture with objects scattered on it"
     msg = f'Instruction: "{prompt}"\nThe puzzle is {layout}; {n} objects, numbered 0 to {n - 1}.\n\nVision report:\n{report}'
-    res, s = _chat([{"role": "system", "content": RULES}, {"role": "user", "content": msg}], PICK_SCHEMA)
+    res, s = _chat([{"role": "system", "content": RULES}, {"role": "user", "content": msg}], PICK_SCHEMA, timeout)
     pick = sorted({int(i) for i in res.get("pick", []) if 0 <= int(i) < n})
     return pick, str(res.get("reason", ""))[:300], s
 

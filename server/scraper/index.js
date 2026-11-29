@@ -33,6 +33,7 @@ const state = {
   parked: 0,
   attempts: 0,
   relaysCaught: 0,
+  relaysBySolver: 0, // relays caught right after a passed captcha solve (this run)
   gated: 0,
   proxyFresh: 0,
   proxyRelax: 0,
@@ -347,6 +348,7 @@ async function runWorker(ctx, myToken) {
             if (row.relay && !item.relayCounted) {
               item.relayCounted = true;
               state.relaysCaught++;
+              if (saved.solvedBy === 'captcha-solver' && row.solver && row.solver.signal === 'success') state.relaysBySolver++;
             }
             emit({ type: 'post', row: saved });
           } else if (!item.stored) {
@@ -427,6 +429,7 @@ async function runForever(params, onEvent = () => {}) {
     parked: 0,
     attempts: 0,
     relaysCaught: 0,
+    relaysBySolver: 0,
     gated: 0,
     proxyFresh: 0,
     proxyRelax: 0,

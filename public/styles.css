@@ -97,6 +97,11 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-focus); ou
 .livestrip.running .dot { background: var(--color-accent); }
 .live-state { color: var(--color-ink-2); font-weight: 500; min-width: 7ch; }
 .livestrip.running .live-state { color: var(--color-accent); }
+.live-endpoint { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.live-endpoint .ep-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-rule-2); flex: none; }
+.live-endpoint.is-up .ep-dot { background: var(--color-ok); }
+.live-endpoint.is-down .ep-dot { background: var(--color-bad); }
+.live-endpoint.is-down { color: var(--color-bad); }
 .live-item b { font-family: var(--font-outlier); font-weight: 500; color: var(--color-ink); font-variant-numeric: tabular-nums slashed-zero; }
 .signout { flex: none; }
 
@@ -269,6 +274,7 @@ a.title-clamp:hover { color: var(--color-accent); text-decoration: underline; }
   transition: border-color var(--dur-short) var(--ease-out);
 }
 .relay-copy:hover { border-color: var(--color-cool); }
+.solved-tag { display: inline-block; margin-left: var(--space-3xs); font-size: var(--text-xs); color: var(--color-ok); white-space: nowrap; }
 .relay-copy:active { transform: translateY(1px); }
 .relay-copy:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .relay-copy.copied { background: var(--color-ok-soft); border-color: var(--color-ok); color: var(--color-ok); }

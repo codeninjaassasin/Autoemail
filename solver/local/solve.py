@@ -20,6 +20,7 @@ so that hCaptcha's verdicts can later serve as answer keys.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -33,6 +34,13 @@ sys.path.insert(0, str(HERE))
 
 import brain  # noqa: E402
 import challenge as C  # noqa: E402
+
+# Time limit for the brain calls of one puzzle round (env LOCAL_ROUND_S). When
+# it runs out the round is answered from the eye alone. On 2026-11-29 a busy
+# gateway answered 18% of rounds within 25 s, 55% within 45 s and 96% within
+# 90 s; rounds of 90-140 s let hCaptcha expire the puzzle.
+ROUND_S = float(os.environ.get("LOCAL_ROUND_S") or 45)
+MIN_CALL_S = 8  # no point starting a brain call with less time than this left
 
 
 class LocalSolver:
@@ -75,12 +83,16 @@ class LocalSolver:
         if self.eye is None:
             pick, reason, _ = brain.look_and_decide(ch.prompt, ch.kind, n, C.draw(ch))
             return pick, reason
-        brain.wait_probe()
+        brain.wait_probe(min(60, ROUND_S))
+        # every brain call in this round shares one time limit, so a busy
+        # gateway cannot hold the puzzle open until hCaptcha expires it
+        deadline = time.time() + ROUND_S
+        left = lambda: deadline - time.time()  # noqa: E731
         extra = []
         if self.eye_name == "siglip":
-            if ch.prompt not in self.words:
+            if ch.prompt not in self.words and left() > MIN_CALL_S:
                 try:
-                    self.words[ch.prompt] = brain.words_for(ch.prompt)[0]
+                    self.words[ch.prompt] = brain.words_for(ch.prompt, timeout=left())[0]
                     self.words_file.parent.mkdir(parents=True, exist_ok=True)
                     self.words_file.write_text(json.dumps(self.words, indent=1))
                 except Exception:
@@ -95,8 +107,11 @@ class LocalSolver:
         for label, text in (("full report", rep.text), ("short report", rep.raw.get("short"))):
             if not text:
                 continue
+            if left() < MIN_CALL_S:
+                errors.append(f"{label}: skipped, round time limit of {ROUND_S:.0f} s used up")
+                break
             try:
-                pick, reason, _ = brain.decide(ch.prompt, ch.kind, n, text)
+                pick, reason, _ = brain.decide(ch.prompt, ch.kind, n, text, timeout=left())
                 return pick, (reason if label == "full report" else f"(retry with {label}) {reason}")
             except Exception as err:
                 errors.append(f"{label}: {type(err).__name__}: {str(err)[:80]}")

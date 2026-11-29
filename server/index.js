@@ -362,7 +362,7 @@ app.post('/api/settings', saveSettings);
 
 // --- Tracer / status ---
 app.get('/api/status', (req, res) =>
-  res.json({ ...scraper.snapshot(), refresh: refresher.snapshot(), postScrapes: postScrape.snapshot(), solveTest: solveTest.snapshot(), captchaSolver: captchaSolve.snapshot() })
+  res.json({ ...scraper.snapshot(), refresh: refresher.snapshot(), postScrapes: postScrape.snapshot(), solveTest: solveTest.snapshot(), captchaSolver: { ...captchaSolve.snapshot(), solvedTotal: contacts.countSolved() } })
 );
 
 // --- Scrape one post now (▶ on a row not scraped yet): a temporary worker

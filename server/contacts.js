@@ -73,7 +73,10 @@ function load(force = false) {
   // Fresh revs for this process: a page holding revs from before a restart
   // sees `rev` go backwards and does a full resync.
   rev = 0;
-  for (const r of cache) r.rev = ++rev;
+  for (const r of cache) {
+    compactStored(r);
+    r.rev = ++rev;
+  }
   tombstones = [];
   epoch = Date.now().toString(36);
   reindex();
@@ -172,7 +175,40 @@ function bury(row) {
 // preserves the manual `sent` flag. A row marked sent is never updated. A NEW row sharing a phone with an existing
 // contact is treated as a duplicate and skipped (same advertiser reposting
 // across areas/categories).
+// Visit details that do not belong in the contact list: the reply-step log
+// and the solver's rounds (screenshots, picks) stay in the solver's own logs.
+// A relay caught right after a passed captcha solve is marked
+// solvedBy: 'captcha-solver' (shown in the dashboard).
+function compactVisit(row) {
+  const out = { ...row };
+  delete out.replyLog;
+  const solved = out.solver && out.solver.signal === 'success';
+  if (out.solver) out.solver = { signal: out.solver.signal, seconds: out.solver.seconds };
+  if (solved && isRelay(out.relay)) {
+    out.solvedBy = 'captcha-solver';
+    out.solvedAt = new Date().toISOString();
+  }
+  return out;
+}
+
+// Older rows stored the full visit details: trim them once on load.
+function compactStored(r) {
+  if (r.replyLog) delete r.replyLog;
+  if (r.solver && r.solver.rounds) {
+    if (r.solver.signal === 'success' && isRelay(r.relay) && !r.solvedBy) r.solvedBy = 'captcha-solver';
+    r.solver = { signal: r.solver.signal, seconds: r.solver.seconds };
+  }
+}
+
+// How many contacts hold a relay the captcha solver caught.
+function countSolved() {
+  let n = 0;
+  for (const r of load()) if (r.solvedBy === 'captcha-solver' && isRelay(r.relay)) n++;
+  return n;
+}
+
 function upsert(row, source = 'scrape') {
+  row = compactVisit(row);
   const rows = load();
   const existing = byUrl.get(row.url);
   const idx = existing ? rows.indexOf(existing) : -1;
@@ -191,6 +227,11 @@ function upsert(row, source = 'scrape') {
     delete merged.unscraped; // kept for a post marked sent/red before it was scraped
     // Phones and emails accumulate; a replaced relay leaves the email list.
     const newRelay = isRelay(row.relay) ? row.relay : null;
+    // a different relay caught without the solver: the marker no longer applies
+    if (newRelay && newRelay !== prev.relay && !row.solvedBy) {
+      delete merged.solvedBy;
+      delete merged.solvedAt;
+    }
     merged.phones = [...new Set([...(prev.phones || []), ...(row.phones || [])])];
     merged.emails = [...new Set([...(prev.emails || []), ...(row.emails || [])])].filter(
       (e) => !newRelay || e !== prev.relay || e === newRelay
@@ -424,6 +465,7 @@ function count() {
 module.exports = {
   list,
   upsert,
+  countSolved,
   setSent,
   setFlags,
   setAutoDraft,
