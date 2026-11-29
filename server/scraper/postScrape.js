@@ -187,7 +187,7 @@ async function work(job) {
           replyWaitMs: p.replyWaitMs,
           pageTimeoutMs: p.pageTimeoutMs,
           failFastReply: true,
-          onCaptcha: (page, gate) => solveHere(job, page, server, gate),
+          onCaptcha: (page, gate, reply) => solveHere(job, page, server, gate, reply),
         });
       } catch {
         /* context closed under it */
@@ -268,9 +268,9 @@ function logSolvedVisit(job, server, row, via) {
 // A visit's reply is gated by hCaptcha: solve it on this page and proxy.
 // Resolves to { signal, seconds } once the solver is done, or null when no
 // solve could start (the visit then ends as gated, as before).
-async function solveHere(job, page, server, gate) {
+async function solveHere(job, page, server, gate, reply) {
   if (job.finishedAt) return null;
-  const s = cdpPort ? await captchaSolve.solveOnPage(page, cdpPort, job.url, server, gate) : { started: false, why: 'browser has no DevTools port' };
+  const s = cdpPort ? await captchaSolve.solveOnPage(page, cdpPort, job.url, server, gate, reply) : { started: false, why: 'browser has no DevTools port' };
   if (!s.started) {
     // say why, so the log shows the solver was considered
     emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, message: `captcha shown, solver not started: ${s.why}` });

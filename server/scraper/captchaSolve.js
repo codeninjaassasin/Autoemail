@@ -118,9 +118,21 @@ function solverEnv() {
 // `gate` ({ service, nonce, siteKey } from Craigslist's init answer) lets the
 // solver draw the hCaptcha widget itself and send Craigslist's captcha, popup
 // and mailto steps when Craigslist's page gave up on its own widget.
-async function solveOnPage(page, cdpPort, url, proxy = '', gate = null) {
+// Craigslist's reply window: a captcha passed later than this after its init
+// step is refused, so the solve is stopped at REPLY_WINDOW_MS (and not started
+// with less than MIN_LEFT_MS of it left). `reply.initAt()` gives the time of
+// the latest init, which moves when the page reopens the reply.
+const REPLY_WINDOW_MS = 295 * 1000;
+const MIN_LEFT_MS = 45 * 1000;
+
+async function solveOnPage(page, cdpPort, url, proxy = '', gate = null, reply = null) {
   const can = available();
   if (!can.ok) return { started: false, why: can.why };
+  const windowLeft = () => {
+    const at = reply && reply.initAt ? reply.initAt() : 0;
+    return at ? at + REPLY_WINDOW_MS - Date.now() : Infinity;
+  };
+  if (windowLeft() < MIN_LEFT_MS) return { started: false, why: `Craigslist's 5-minute reply window is nearly over (${Math.max(0, Math.round(windowLeft() / 1000))} s left)` };
   const marker = `solve-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // claim the slot before the first await, so two visits cannot both take the last one
   const slot = { url, proxy, startedAt: Date.now(), phase: 'loading' };
@@ -163,9 +175,16 @@ async function solveOnPage(page, cdpPort, url, proxy = '', gate = null) {
   });
   child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-4000)));
   const guard = setTimeout(() => child.kill('SIGKILL'), READY_MS + (90 + SOLVE_S + 60) * 1000);
+  let windowOver = false;
+  const windowCheck = setInterval(() => {
+    if (windowLeft() > 0) return;
+    windowOver = true;
+    child.kill('SIGKILL');
+  }, 2000);
   const done = new Promise((resolve) => {
     child.on('close', (code) => {
       clearTimeout(guard);
+      clearInterval(windowCheck);
       onReady(false);
       running.delete(child);
       const line = stdout.trim().split('\n').filter((l) => l && !/"event"/.test(l)).pop() || '';
@@ -173,7 +192,9 @@ async function solveOnPage(page, cdpPort, url, proxy = '', gate = null) {
       try {
         res = JSON.parse(line);
       } catch {
-        res = { signal: 'error', message: `Solver exited (${code}) without a result. ${stderr.split('\n').filter(Boolean).slice(-2).join(' ')}`.trim() };
+        res = windowOver
+          ? { signal: 'timeout', message: "Stopped: Craigslist's 5-minute reply window ran out, so a pass would be refused." }
+          : { signal: 'error', message: `Solver exited (${code}) without a result. ${stderr.split('\n').filter(Boolean).slice(-2).join(' ')}`.trim() };
       }
       res.seconds = Math.round((Date.now() - t0) / 1000);
       last = { url, proxy, signal: res.signal, message: res.message || '', seconds: res.seconds, at: Date.now() };

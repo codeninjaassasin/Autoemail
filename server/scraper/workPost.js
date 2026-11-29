@@ -79,6 +79,11 @@ async function workPost(context, url, opts = {}) {
   // captcha pass will ever bring a relay. Seen 2026-11-29 on 23 posts, each
   // passed up to 9 times without a relay.
   let repliesOff = false;
+  // When Craigslist last opened the reply (its init step). A passed captcha
+  // must reach Craigslist's captcha step within about 5 minutes of it: of 473
+  // logged captcha steps none was accepted later than 299 s, and most later
+  // ones were refused ("An error has occurred.").
+  let initAt = 0;
   let replyEmail = null;
   let siteKey = null;
   // The latest reply gate as Craigslist sent it (raw, never logged): the
@@ -120,6 +125,7 @@ async function workPost(context, url, opts = {}) {
         /* not JSON */
       }
       row.replyLog.push(entry);
+      if (entry.step === 'init' && res.status() === 200) initAt = Date.now();
       if (/siteKey_hCaptcha/i.test(body)) {
         replyGated = true;
         const m = body.match(/"siteKey_hCaptcha"\s*:\s*"([^"]+)"/i);
@@ -234,7 +240,7 @@ async function workPost(context, url, opts = {}) {
             // (opts.onCaptcha resolves when the solver is done, or null when no
             // solve could start). Then give Craigslist up to 90 s to show the options.
             solveTried = true;
-            const solved = await opts.onCaptcha(page, gate.nonce ? { ...gate } : null).catch(() => null);
+            const solved = await opts.onCaptcha(page, gate.nonce ? { ...gate } : null, { initAt: () => initAt }).catch(() => null);
             if (solved) {
               row.solver = solved;
               deadline = Date.now() + 90000; // Craigslist can be slow to show the options after a pass

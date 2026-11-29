@@ -298,8 +298,8 @@ async function runWorker(ctx, myToken) {
 
         // A gated reply: solve the captcha on this tab and proxy (one solve
         // at a time across the app; while one runs, the visit ends gated as before).
-        const onCaptcha = async (page, gate) => {
-          const s = await captchaSolve.solveOnPage(page, ctx.cdpPort, item.url, proxy || '', gate);
+        const onCaptcha = async (page, gate, reply) => {
+          const s = await captchaSolve.solveOnPage(page, ctx.cdpPort, item.url, proxy || '', gate, reply);
           if (!s.started) return null;
           emit({ type: 'captcha-solve', phase: 'start', url: item.url, proxy: proxy || 'no proxy' });
           const r = await s.done;
