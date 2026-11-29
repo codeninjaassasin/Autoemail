@@ -375,7 +375,10 @@ let countFrom = (() => {
     return null;
   }
 })();
-const totals = { solves: 0, passed: 0, relays: 0, since: countFrom };
+const totals = { solves: 0, passed: 0, relays: 0, noPuzzle: 0, since: countFrom };
+// visits where hCaptcha never showed a puzzle: no answer was asked of the
+// solver, so they stay out of the pass rate (counted apart, for the hover)
+const NO_PUZZLE = new Set(['no-challenge', 'no-key', 'no-page']);
 try {
   for (const line of fs.readFileSync(SOLVE_LOG, 'utf8').split('\n')) {
     if (!line.trim()) continue;
@@ -391,6 +394,10 @@ try {
 function countSolve(rec) {
   if (countFrom && rec.at && Date.parse(rec.at) < Date.parse(countFrom)) return;
   if (rec.signal === 'passed-by-itself') return; // no puzzle: not a solver attempt
+  if (NO_PUZZLE.has(rec.signal)) {
+    totals.noPuzzle++;
+    return;
+  }
   totals.solves++;
   if (rec.signal === 'success') {
     totals.passed++;
@@ -401,7 +408,7 @@ function countSolve(rec) {
 
 function resetTotals() {
   countFrom = new Date().toISOString();
-  Object.assign(totals, { solves: 0, passed: 0, relays: 0, since: countFrom });
+  Object.assign(totals, { solves: 0, passed: 0, relays: 0, noPuzzle: 0, since: countFrom });
   try {
     fs.mkdirSync(path.dirname(SINCE_FILE), { recursive: true });
     fs.writeFileSync(SINCE_FILE, JSON.stringify({ since: countFrom }));

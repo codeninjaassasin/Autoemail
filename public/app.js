@@ -1157,14 +1157,14 @@ function solverPostLink(url) {
   return `<a class="live-solver-post" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}">${esc(postSlug(url))}</a>`;
 }
 const SOLVE_RESULT = { success: 'passed', failure: 'rejected by hCaptcha', timeout: 'ran out of time', challenge_execution_timeout: 'ran out of time', 'no-challenge': 'no puzzle opened', error: 'error' };
-// Stats panel: hCaptcha passes out of all solves, and relays out of passes.
+// Stats panel: hCaptcha passes out of the solves that got a puzzle, and relays out of passes.
 function renderSolverTotals(t) {
   if (!t) return;
   const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '–');
   document.getElementById('t-hc-passed').textContent = `${t.passed} / ${t.solves} · ${pct(t.passed, t.solves)}`;
   document.getElementById('t-solved').textContent = `${t.relays} / ${t.passed} · ${pct(t.relays, t.passed)}`;
   const since = t.since ? ` since this run started (${new Date(t.since).toLocaleString()})` : '';
-  document.getElementById('stat-hc-passed').title = `Captcha solves that passed hCaptcha: ${t.passed} of ${t.solves} solves${since}.`;
+  document.getElementById('stat-hc-passed').title = `Puzzles the solver passed: ${t.passed} of ${t.solves} puzzles${since}. Not counted: ${t.noPuzzle || 0} visits where hCaptcha never showed a puzzle.`;
   document.getElementById('stat-hc-relays').title = `Relays caught after the solver passed hCaptcha: ${t.relays} of ${t.passed} passes${since}.`;
 }
 
