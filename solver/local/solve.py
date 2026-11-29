@@ -1,0 +1,356 @@
+"""Local solver: plugs the eye + brain (and the block-shape reader) into
+hcaptcha-challenger in place of Gemini.
+
+hcaptcha-challenger still drives the browser: it reads hCaptcha's (encrypted)
+challenge payload, takes the screenshots, clicks and submits, and reports
+hCaptcha's verdict. Only its model calls are replaced: every call goes
+through GeminiProvider.generate_with_images(images=..., response_schema=...),
+so `install(agent, solver)` swaps that method for one that answers each
+schema from the local models:
+
+  ChallengeRouterResult    prompt and type from the decrypted payload
+  ImageBinaryChallenge     3x3 grid: tiles to click
+  ImageAreaSelectChallenge one picture: points to click, in page pixels
+  ImageDragDropChallenge   not supported: no paths (the round fails)
+
+Every round is logged (screenshot, prompt, picks) under data/solver-cache/local
+so that hCaptcha's verdicts can later serve as answer keys.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import brain  # noqa: E402
+import challenge as C  # noqa: E402
+
+# Time limit for the brain calls of one puzzle round (env LOCAL_ROUND_S). When
+# it runs out the round is answered from the eye alone. On 2026-11-29 a busy
+# gateway answered 18% of rounds within 25 s, 55% within 45 s and 96% within
+# 90 s; rounds of 90-140 s let hCaptcha expire the puzzle.
+ROUND_S = float(os.environ.get("LOCAL_ROUND_S") or 45)
+MIN_CALL_S = 8  # no point starting a brain call with less time than this left
+
+
+class LocalSolver:
+    def __init__(self, eye: str = "siglip", log_dir: Path | None = None):
+        import eyes
+
+        self.eye_name = eye
+        # "qwen-vl": no separate eye; the Qwen model looks at the numbered screenshot
+        self.eye = {"siglip": eyes.SigLIPEye, "dinov2": eyes.DinoEye}.get(eye, lambda: None)()
+        # the block-shape reader always uses DINOv2 patches
+        self.dino = self.eye if eye == "dinov2" else eyes.DinoEye()
+        self.log_dir = log_dir
+        # Qwen's object names per prompt, kept on disk: prompts repeat, and
+        # each list costs one slow brain call (15-50 s on the gateway).
+        self.words_file = (log_dir or HERE / "bench") / "words.json"
+        try:
+            self.words: dict[str, list[str]] = json.loads(self.words_file.read_text())
+        except (OSError, ValueError):
+            self.words = {}
+        self.rounds: list[dict] = []
+        # the eye-server answers several solves at once; the models run one at a time
+        self.gpu = threading.Lock()
+        self.log_lock = threading.Lock()
+
+    def warm(self) -> None:
+        """Check the gateway in the background (never blocks startup: a stuck
+        gateway used to hold every solve for 150 s before it looked at the page)."""
+        brain.probe_in_background()
+
+    def pick(self, ch: C.Challenge) -> tuple[list[int], str]:
+        n = len(ch.objects)
+        if not n:
+            return [], "no objects found"
+        if "matching shapes" in ch.prompt.lower() and n >= 3:
+            import blocks
+
+            with self.gpu:
+                pick, keys, _, exact = blocks.three_by_grid(ch, self.dino)
+            return pick, f"block reader ({'exact' if exact else 'nearest'})"
+        if self.eye is None:
+            pick, reason, _ = brain.look_and_decide(ch.prompt, ch.kind, n, C.draw(ch))
+            return pick, reason
+        brain.wait_probe(min(60, ROUND_S))
+        # every brain call in this round shares one time limit, so a busy
+        # gateway cannot hold the puzzle open until hCaptcha expires it
+        deadline = time.time() + ROUND_S
+        left = lambda: deadline - time.time()  # noqa: E731
+        extra = []
+        if self.eye_name == "siglip":
+            if ch.prompt not in self.words and left() > MIN_CALL_S:
+                try:
+                    self.words[ch.prompt] = brain.words_for(ch.prompt, timeout=left())[0]
+                    self.words_file.parent.mkdir(parents=True, exist_ok=True)
+                    self.words_file.write_text(json.dumps(self.words, indent=1))
+                except Exception:
+                    pass  # gateway down: SigLIP's built-in word list still names common things
+            extra = self.words.get(ch.prompt, [])
+        with self.gpu:
+            rep = self.eye.look(ch, extra)
+        # The gateway cuts a call off at about 120 s, and Qwen sometimes thinks
+        # that long on a confusing report. Try the full report, then a short
+        # one, then answer without the brain.
+        errors = []
+        for label, text in (("full report", rep.text), ("short report", rep.raw.get("short"))):
+            if not text:
+                continue
+            if left() < MIN_CALL_S:
+                errors.append(f"{label}: skipped, round time limit of {ROUND_S:.0f} s used up")
+                break
+            try:
+                pick, reason, _ = brain.decide(ch.prompt, ch.kind, n, text, timeout=left())
+                return pick, (reason if label == "full report" else f"(retry with {label}) {reason}")
+            except Exception as err:
+                errors.append(f"{label}: {type(err).__name__}: {str(err)[:80]}")
+        with self.gpu:
+            pick, why = self.fallback(ch, rep)
+        return pick, f"fallback without the brain ({why}); brain failed: {' | '.join(errors)}"
+
+    def fallback(self, ch: C.Challenge, rep) -> tuple[list[int], str]:
+        """An answer from the eye alone, for when the brain cannot answer.
+
+        "same ... as the example": the object that looks most like the
+        example picture. Otherwise: the objects SigLIP matches best to the
+        instruction's own words (a grid: every tile close to the best one, up
+        to 4; a picture: the best one)."""
+        import re
+
+        n = len(ch.objects)
+        sim = rep.raw.get("ex_sim")
+        if sim is not None and "example" in ch.prompt.lower():
+            best = int(np.argmax(sim))
+            return [best], f"closest to the example: {best}"
+        if not hasattr(self.eye, "phrase_scores"):
+            return [], "no word matching on this eye"
+        phrase = re.sub(r"^(please\s+)?(click|tap|select|choose)\s+(on\s+)?(each|every|all|the)?\s*(image|item|thing|object|everything)?s?\s*(that|which|containing)?\s*", "", ch.prompt.strip(), flags=re.I)
+        scores = rep.raw.get("emb")
+        sc = self.eye.phrase_scores(scores, phrase or ch.prompt)
+        order = [int(i) for i in np.argsort(-sc)]
+        if ch.kind == "grid":
+            pick = [i for i in order[:4] if sc[i] >= 0.5 * sc[order[0]]] or order[:1]
+        else:
+            pick = order[:1]
+        return sorted(pick), f"best match to '{phrase}'"
+
+    def solve(self, image_path: Path, prompt: str, request_type: str) -> tuple[C.Challenge, list[int]]:
+        ch, pick, rec = self.solve_round(image_path, prompt, request_type)
+        self.rounds.append(rec)
+        return ch, pick
+
+    def solve_round(self, image_path: Path, prompt: str, request_type: str) -> tuple[C.Challenge, list[int], dict]:
+        """One round: the challenge, the picks and the log record (also appended
+        to rounds.jsonl). Safe to call from several threads."""
+        t = time.time()
+        if "drag" in request_type:
+            return self._drag_round(image_path, prompt, request_type, t)
+        ch = C.from_image(Image.open(image_path), prompt, request_type, image_path.stem)
+        try:
+            pick, reason = self.pick(ch)
+        except Exception as err:  # never crash the browser loop
+            pick, reason = [], f"error: {type(err).__name__}: {err}"[:200]
+        rec = {"image": str(image_path), "prompt": ch.prompt, "request_type": request_type, "kind": ch.kind,
+               "objects": [list(map(int, o.box)) for o in ch.objects], "pick": pick, "reason": reason,
+               "eye": self.eye_name, "seconds": round(time.time() - t, 1)}
+        if self.log_dir:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            with self.log_lock, open(self.log_dir / "rounds.jsonl", "a") as f:
+                f.write(json.dumps(rec) + "\n")
+        return ch, pick, rec
+
+    def _drag_round(self, image_path: Path, prompt: str, request_type: str, t: float):
+        """A drag puzzle (solver/local/drag.py): the rec's "path" holds the drag
+        from the chosen piece to the empty cell, in screenshot pixels."""
+        import types
+
+        import drag
+
+        img = Image.open(image_path)
+        try:
+            with self.gpu:
+                ans = drag.solve(img, self.dino)
+        except Exception as err:  # never crash the browser loop
+            ans = drag.DragAnswer(None, None, f"error: {type(err).__name__}: {err}"[:200])
+        boxes = [list(map(int, b)) for b in ans.pieces] + ([list(map(int, ans.empty))] if ans.empty else [])
+        path = [list(map(int, ans.start)), list(map(int, ans.end))] if ans.start and ans.end else None
+        rec = {"image": str(image_path), "prompt": C.clean_prompt(prompt), "request_type": request_type, "kind": "drag",
+               "objects": boxes, "pick": [ans.pick] if ans.pick is not None else [], "reason": ans.reason, "path": path,
+               "eye": "dinov2", "seconds": round(time.time() - t, 1)}
+        if self.log_dir:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            with self.log_lock, open(self.log_dir / "rounds.jsonl", "a") as f:
+                f.write(json.dumps(rec) + "\n")
+        ch = types.SimpleNamespace(kind="drag", objects=[], view=types.SimpleNamespace(width=img.width, height=img.height))
+        return ch, rec["pick"], rec
+
+
+class RemoteSolver:
+    """Same interface as LocalSolver.solve, answered by eye_server.py (the
+    models stay loaded there, shared by every solve)."""
+
+    def __init__(self, url: str):
+        self.url = url.rstrip("/")
+        self.rounds: list[dict] = []
+
+    def warm(self) -> None:
+        pass
+
+    def solve(self, image_path: Path, prompt: str, request_type: str):
+        import types
+        import urllib.request
+
+        body = json.dumps({"image": str(image_path), "prompt": prompt, "request_type": request_type}).encode()
+        req = urllib.request.Request(f"{self.url}/solve", data=body, headers={"content-type": "application/json"})
+        try:
+            # several solves share the models, so a round can wait for others: allow brain time + queue
+            with urllib.request.urlopen(req, timeout=400) as r:
+                out = json.loads(r.read())
+        except Exception as err:
+            rec = {"image": str(image_path), "prompt": prompt, "request_type": request_type, "kind": "", "objects": [],
+                   "pick": [], "reason": f"eye server failed: {type(err).__name__}: {err}"[:200], "seconds": 0}
+            self.rounds.append(rec)
+            return types.SimpleNamespace(kind="", objects=[], view=types.SimpleNamespace(width=1, height=1)), []
+        self.rounds.append(out["rec"])
+        objects = [types.SimpleNamespace(box=tuple(b), center=((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)) for b in out["objects"]]
+        view = types.SimpleNamespace(width=out["view"][0], height=out["view"][1])
+        return types.SimpleNamespace(kind=out["kind"], objects=objects, view=view), out["pick"]
+
+
+def install(agent, solver: LocalSolver) -> None:
+    seen_puzzle: list[bool] = []
+    from hcaptcha_challenger.models import (
+        ChallengeRouterResult,
+        ChallengeTypeEnum,
+        ImageAreaSelectChallenge,
+        ImageBinaryChallenge,
+        ImageDragDropChallenge,
+    )
+    from hcaptcha_challenger.tools.internal.providers import gemini
+
+    def payload() -> tuple[str, str]:
+        """Prompt and request type from the challenge payload the agent decrypted."""
+        p = getattr(agent, "_captcha_payload", None)
+        if p is None:
+            return "", ""
+        rtype = getattr(p.request_type, "value", p.request_type) or ""
+        return p.get_requester_question(), str(rtype)
+
+    async def dom_prompt() -> str:
+        """The prompt as shown in the challenge frame, for when the agent has no
+        payload (it attached after hCaptcha loaded its script)."""
+        frame = await agent.robotic_arm.get_challenge_frame_locator()
+        if frame is None:
+            return ""
+        for sel in (".prompt-text", ".prompt-padding", ".challenge-prompt", "h2"):
+            try:
+                text = (await frame.locator(sel).first.inner_text(timeout=1500)).strip()
+                if text:
+                    return text
+            except Exception:
+                continue
+        return ""
+
+    async def wait_for_objects(shot: Path, prompt: str, rtype: str, limit: float = 60.0) -> None:
+        """Retake the round's screenshot until it shows objects (images loaded
+        through a slow proxy), for up to `limit` seconds. hcaptcha-challenger
+        screenshots each round as soon as it opens; a blank one has nothing
+        to click."""
+        import asyncio
+
+        until = time.time() + limit
+        while time.time() < until:
+            ch = C.from_image(Image.open(shot), prompt, rtype)
+            # a 3x3 grid always splits into 9 tiles, so check the tiles carry a picture
+            painted = [o for o in ch.objects if np.asarray(o.crop.convert("L"), dtype=np.float32).std() > 8]
+            if ch.objects and (ch.kind != "grid" or len(painted) >= 7):
+                return
+            await asyncio.sleep(2)
+            frame = await agent.robotic_arm.get_challenge_frame_locator()
+            if frame is None:
+                return
+            try:
+                await frame.locator("//div[@class='challenge-view']").screenshot(type="png", path=shot)
+            except Exception:
+                return
+
+    async def drag_answer(shot: Path, prompt: str):
+        """Drag the piece that fits the pattern onto the empty cell. The pieces
+        can arrive late through a slow proxy: re-screenshot for up to 20 s
+        while nothing usable is found."""
+        import asyncio
+
+        from hcaptcha_challenger.models import PointCoordinate, SpatialPath
+
+        until = time.time() + 20
+        while True:
+            ch, _ = solver.solve(shot, prompt, "image_drag_drop")
+            path = solver.rounds[-1].get("path") if solver.rounds else None
+            if path or time.time() > until:
+                break
+            await asyncio.sleep(2)
+            frame = await agent.robotic_arm.get_challenge_frame_locator()
+            if frame is None:
+                break
+            try:
+                await frame.locator("//div[@class='challenge-view']").screenshot(type="png", path=shot)
+            except Exception:
+                break
+        frame = await agent.robotic_arm.get_challenge_frame_locator()
+        bbox = await frame.locator("//div[@class='challenge-view']").bounding_box() if frame else None
+        if not path or not bbox:
+            return ImageDragDropChallenge(challenge_prompt=prompt, paths=[])
+        sx, sy = bbox["width"] / ch.view.width, bbox["height"] / ch.view.height
+        page = lambda p: PointCoordinate(x=int(bbox["x"] + p[0] * sx), y=int(bbox["y"] + p[1] * sy))  # noqa: E731
+        return ImageDragDropChallenge(challenge_prompt=prompt, paths=[SpatialPath(start_point=page(path[0]), end_point=page(path[1]))])
+
+    async def generate_with_images(self, *, images, response_schema, user_prompt=None, description=None, **kw):
+        if not seen_puzzle:
+            # tells the Node server a puzzle is on screen: from now on a
+            # passed reply is this solver's pass, not Craigslist passing by itself
+            seen_puzzle.append(True)
+            print(json.dumps({"event": "puzzle"}), flush=True)
+        prompt, rtype = payload()
+        if not prompt:
+            prompt = await dom_prompt()
+        if response_schema is ChallengeRouterResult:
+            # the payload's type, or the prompt when the agent has no payload
+            # (seen 2026-11-29: drag puzzles were answered as click puzzles)
+            drag = "drag" in rtype or (not rtype and prompt.lower().lstrip().startswith("drag"))
+            kind = ChallengeTypeEnum.IMAGE_DRAG_SINGLE if drag else ChallengeTypeEnum.IMAGE_LABEL_MULTI_SELECT
+            return ChallengeRouterResult(challenge_prompt=prompt, challenge_type=kind)
+        shot = Path(images[0])
+        if response_schema is ImageDragDropChallenge:
+            return await drag_answer(shot, prompt)
+        await wait_for_objects(shot, prompt, "image_label_binary" if response_schema is ImageBinaryChallenge else "image_label_area_select")
+        if response_schema is ImageBinaryChallenge:
+            ch, pick = solver.solve(shot, prompt, "image_label_binary")
+            coords = [{"box_2d": [i // 3, i % 3]} for i in pick] or [{"box_2d": [0, 0]}]
+            return ImageBinaryChallenge(challenge_prompt=prompt, coordinates=coords)
+        if response_schema is ImageAreaSelectChallenge:
+            ch, pick = solver.solve(shot, prompt, "image_label_area_select")
+            # hcaptcha-challenger clicks these as page coordinates
+            frame = await agent.robotic_arm.get_challenge_frame_locator()
+            bbox = await frame.locator("//div[@class='challenge-view']").bounding_box() if frame else None
+            pts = []
+            if bbox:
+                sx = bbox["width"] / ch.view.width
+                sy = bbox["height"] / ch.view.height
+                for i in pick:
+                    cx, cy = ch.objects[i].center
+                    pts.append({"x": int(bbox["x"] + cx * sx), "y": int(bbox["y"] + cy * sy)})
+            return ImageAreaSelectChallenge(challenge_prompt=prompt, points=pts)
+        raise ValueError(f"local solver: unsupported schema {response_schema.__name__}")
+
+    gemini.GeminiProvider.generate_with_images = generate_with_images

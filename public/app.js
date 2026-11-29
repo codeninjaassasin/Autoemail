@@ -1144,6 +1144,102 @@ function renderAccuracy(s) {
   }
 }
 
+// Top bar: is the captcha solver running right now? (▶ visits and the 🧪 test)
+function fmtClock(sec) {
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+function postSlug(url) {
+  const m = String(url || '').match(/\/d\/([^/]+)/);
+  return m ? m[1] : url;
+}
+// The post being solved, as a short link that opens it.
+function solverPostLink(url) {
+  return `<a class="live-solver-post" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}">${esc(postSlug(url))}</a>`;
+}
+const SOLVE_RESULT = { success: 'passed', failure: 'rejected by hCaptcha', timeout: 'ran out of time', challenge_execution_timeout: 'ran out of time', 'no-challenge': 'no puzzle opened', error: 'error' };
+// Stats panel: hCaptcha passes out of the solves that got a puzzle, and relays out of passes.
+function renderSolverTotals(t) {
+  if (!t) return;
+  const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '–');
+  document.getElementById('t-hc-passed').textContent = `${t.passed} / ${t.solves} · ${pct(t.passed, t.solves)}`;
+  document.getElementById('t-solved').textContent = `${t.relays} / ${t.passed} · ${pct(t.relays, t.passed)}`;
+  const since = t.since ? ` since this run started (${new Date(t.since).toLocaleString()})` : '';
+  document.getElementById('stat-hc-passed').title = `Puzzles the solver passed: ${t.passed} of ${t.solves} puzzles${since}. Not counted: ${t.noPuzzle || 0} visits where hCaptcha never showed a puzzle.`;
+  document.getElementById('stat-hc-relays').title = `Relays caught after the solver passed hCaptcha: ${t.relays} of ${t.passed} passes${since}.`;
+}
+
+// Top bar: green dot while the LLM endpoint (Qwen) answers, red while the
+// solvers find it down, grey before anything checked it.
+function renderEndpointDot(g) {
+  const el = document.getElementById('bar-endpoint');
+  if (!el) return;
+  el.hidden = !g;
+  if (!g) return;
+  el.classList.toggle('is-up', g.up === true);
+  el.classList.toggle('is-down', g.up === false);
+  const at = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+  el.title =
+    g.up === true
+      ? `Qwen endpoint is answering (last answer ${at(g.upAt)}).`
+      : g.up === false
+        ? `Check your endpoint: Qwen isn't working now (stopped answering ${at(g.downAt)}${g.why ? `: ${g.why.replace(/^RuntimeError: /, '').slice(0, 120)}` : ''}). The solver answers with SigLIP alone.`
+        : 'Qwen endpoint: not checked yet.';
+}
+
+// "Check your endpoint" alert: once each time the solvers find the LLM
+// gateway (Qwen) down, not again until it has worked in between.
+let gwAlertedFor = null;
+function renderGatewayAlert(cs) {
+  const g = cs && cs.gateway;
+  const dlg = document.getElementById('gwDialog');
+  if (!g || !dlg) return;
+  const recovered = !gwAlertedFor || (g.upAt && g.upAt > gwAlertedFor); // worked since the last alert
+  if (g.up === false && g.downAt && recovered) {
+    gwAlertedFor = g.downAt;
+    const when = new Date(g.downAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('gwDialogBody').textContent = `The LLM gateway stopped answering at ${when}${g.why ? ` (${g.why.replace(/^RuntimeError: /, '').slice(0, 140)})` : ''}. The captcha solver is answering with SigLIP alone until it replies again.`;
+    if (!dlg.open) dlg.showModal();
+  } else if (g.up && dlg.open) {
+    dlg.close();
+  }
+}
+
+function renderSolverBadge(cs, st) {
+  const el = document.getElementById('bar-solver');
+  if (!el) return;
+  if (!cs) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const engine = cs.engine === 'local' ? `local (${cs.eye} + Qwen)` : 'Gemini';
+  const testJob = st && st.job;
+  el.classList.remove('is-busy', 'is-off', 'is-bad');
+  const active = cs.active || (cs.current ? [cs.current] : []);
+  const gwNote = cs.gateway && cs.gateway.up === false ? ' Qwen is down: answering with SigLIP alone.' : '';
+  if (active.length) {
+    el.classList.add('is-busy');
+    const slots = cs.slots > 1 ? ` ${active.length}/${cs.slots}` : '';
+    el.innerHTML = `🧩 Solving captcha${slots} ${active.map((c) => `<b>${fmtClock(c.seconds)}</b> ${solverPostLink(c.url)}`).join(' · ')}`;
+    el.title = active.map((c) => `Captcha solver (${engine}) is working on ${postSlug(c.url)} via ${c.proxy || 'no proxy'}. Started ${fmtClock(c.seconds)} ago.`).join('\n') + gwNote;
+  } else if (testJob) {
+    el.classList.add('is-busy');
+    const sec = Math.round((Date.now() - testJob.startedAt) / 1000);
+    el.innerHTML = `🧪 Solve test <b>${fmtClock(sec)}</b> ${solverPostLink(testJob.url)}`;
+    el.title = `Captcha solve test (no proxy) running on ${postSlug(testJob.url)}.`;
+  } else if (!cs.ready) {
+    el.classList.add('is-off');
+    el.textContent = '🧩 Solver off';
+    el.title = `Captcha solver unavailable: ${cs.why}`;
+  } else {
+    const l = cs.last;
+    const ago = l ? Math.round((Date.now() - l.at) / 60000) : null;
+    if (l && l.signal !== 'success') el.classList.add('is-bad');
+    el.innerHTML = l ? `🧩 Solver idle · last <b>${SOLVE_RESULT[l.signal] || l.signal}</b>` : '🧩 Solver idle';
+    el.title = `Captcha solver ready (${engine}).${l ? ` Last solve: ${SOLVE_RESULT[l.signal] || l.signal} after ${l.seconds} s on ${postSlug(l.url)} via ${l.proxy || 'no proxy'}, ${ago} min ago.${l.message ? ' ' + l.message : ''}` : ' No solve yet since the server started.'}`;
+  }
+}
+
 async function pollStatus() {
   try {
     const s = await (await fetch('/api/status')).json();
@@ -1153,6 +1249,9 @@ async function pollStatus() {
     if ((s.running || s.refresh.running || (s.postScrapes && s.postScrapes.active)) && typeof attachEvents === 'function') attachEvents();
     renderRefresh(s.refresh);
     applyPostScrapes(s.postScrapes);
+    applySolveTest(s.solveTest);
+    renderSolverBadge(s.captchaSolver, s.solveTest);
+    renderGatewayAlert(s.captchaSolver);
     // topbar live strip
     const strip = document.getElementById('livestrip');
     strip.classList.toggle('running', !!s.running);
@@ -1169,6 +1268,8 @@ async function pollStatus() {
     document.getElementById('t-seen').textContent = s.seenTotal ?? 0;
     document.getElementById('t-stored').textContent = s.stored;
     document.getElementById('t-relays').textContent = s.relaysCaught ?? 0;
+    renderSolverTotals(s.captchaSolver && s.captchaSolver.totals);
+    renderEndpointDot(s.captchaSolver && s.captchaSolver.gateway);
     document.getElementById('t-dropped').textContent = s.dropped;
     document.getElementById('t-parked').textContent = s.parked ?? 0;
     document.getElementById('t-gated').textContent = s.gated ?? 0;
@@ -1471,7 +1572,8 @@ function rowHtml(r) {
     : `<span class="title-clamp" title="${title}">${title}</span>`;
   const others = (r.emails || []).filter((e) => e !== r.relay && !/craigslist\.org$/i.test(e));
   const relay = r.relay
-    ? `<button type="button" class="relay-copy" data-copy="${esc(r.relay)}" title="${esc(r.relay)} — click to copy">${esc(shortRelay(r.relay))}</button>`
+    ? `<button type="button" class="relay-copy" data-copy="${esc(r.relay)}" title="${esc(r.relay)} — click to copy">${esc(shortRelay(r.relay))}</button>` +
+      (r.solvedBy === 'captcha-solver' ? `<span class="solved-tag" title="Solved by captcha solver${r.solvedAt ? ' · ' + esc(new Date(r.solvedAt).toLocaleString()) : ''}">🧩 solved</span>` : '')
     : pencilCell(r, 'relay');
   const phones = (r.phones || []).length
     ? r.phones
@@ -1488,12 +1590,13 @@ function rowHtml(r) {
   // the ad's phone (the row is then no longer "not scraped").
   const job = r.url ? postJobs.get(r.url) : null;
   const checked = job
-    ? `<span class="post-scraping">Scraping… ${job.tried} ${job.tried === 1 ? 'proxy' : 'proxies'}</span>`
+    ? `<span class="post-scraping">${job.solving ? 'Solving captcha…' : `Scraping… ${job.tried} ${job.tried === 1 ? 'proxy' : 'proxies'}`}</span>`
     : !r.unscraped
       ? fmtChecked(r)
       : '<span class="posted-none">Not scraped</span>';
   // Any unsent post without a relay yet can be scraped now.
   const play = r.url && !r.sent && (job || !r.relay) ? playButton(r.url, job) : '';
+  const test = solveSnap.enabled && !r.sent && !r.relay ? solveButton(r.url) : '';
   const flagLabel = r.flagged ? 'Clear the red mark' : 'Mark this row red';
   const del = `<button class="del-row${r.flagged ? ' on' : ''}" ${key} data-flagged="${r.flagged ? 1 : 0}" title="${flagLabel}" aria-label="${flagLabel}" aria-pressed="${r.flagged ? 'true' : 'false'}">✕</button>`;
   const note = r.unscraped ? '' : `${r.captchaBlocked ? 'captcha ' : ''}${r.manual ? 'filled by hand ' : ''}${r.note || ''}`;
@@ -1508,7 +1611,7 @@ function rowHtml(r) {
       <td>${phones}</td>
       <td>${others.map(esc).join('<br>')}</td>
       <td><span class="note-clamp">${esc(note.trim())}</span></td>
-      <td><span class="row-actions">${play}${del}</span></td></tr>`;
+      <td><span class="row-actions">${test}${play}${del}</span></td></tr>`;
 }
 
 // The automatic draft made for this post: Drafted while it waits in Drafts,
@@ -1603,6 +1706,7 @@ tbody.addEventListener('click', async (e) => {
   if (t.classList.contains('phone-copy')) return copyPhone(t);
   if (t.classList.contains('pencil')) return openManualEditor(t);
   if (t.classList.contains('post-scrape')) return togglePostScrape(t);
+  if (t.classList.contains('solve-test')) return toggleSolveTest(t);
   if (t.classList.contains('relay-copy')) {
     try {
       await navigator.clipboard.writeText(t.dataset.copy);
@@ -2037,6 +2141,88 @@ async function togglePostScrape(btn) {
   pollStatus();
 }
 
+// --- 🧪 Captcha solve test (optional): one post, no proxy, hcaptcha-challenger + Gemini ---
+let solveSnap = { enabled: false, job: null, left: 0, cap: 30 };
+let solveKey = '';
+let mySolve = null; // url of the test started on this device: toast its result
+const SOLVE_OUTCOMES = {
+  solved: ['Solved · relay caught', 'ok'],
+  'no-captcha': ['No captcha shown', 'ok'],
+  failed: ['Not solved', 'bad'],
+  blocked: ['Blocked by Craigslist', 'bad'],
+  gone: ['Listing gone', 'bad'],
+  'no-reply': ['No reply option', 'bad'],
+  stopped: ['Stopped', 'ok'],
+  error: ['Test error', 'bad'],
+};
+function solveButton(url) {
+  const busy = solveSnap.job && solveSnap.job.url === url;
+  const label = busy ? 'Stop the captcha solve test' : 'Captcha solve test: open this post with no proxy and solve hCaptcha with hcaptcha-challenger';
+  return `<button type="button" class="solve-test${busy ? ' busy' : ''}" data-url="${esc(url)}" title="${label}" aria-label="${label}">${busy ? STOP_ICON : '<span aria-hidden="true">🧪</span>'}</button>`;
+}
+function paintSolveNote() {
+  const box = document.getElementById('solveTest');
+  if (box) box.checked = !!solveSnap.enabled;
+  const note = document.getElementById('solveNote');
+  if (!note) return;
+  if (!solveSnap.enabled) return (note.textContent = '');
+  const sv = solveSnap.solver;
+  if (sv && !sv.ready && !solveSnap.job) return (note.textContent = sv.error);
+  note.textContent = solveSnap.job ? 'testing…' : `${solveSnap.left} of ${solveSnap.cap} tests left today`;
+}
+function applySolveTest(st) {
+  if (!st) return;
+  const finished = mySolve && (!st.job || st.job.url !== mySolve) ? st.recent.find((r) => r.url === mySolve) : null;
+  if (finished) {
+    mySolve = null;
+    const [kicker, tone] = SOLVE_OUTCOMES[finished.outcome] || [finished.outcome, 'ok'];
+    showToast({ kicker: '🧪 ' + kicker, title: postTitle(finished.url), body: finished.message, tone });
+    loadContacts();
+  }
+  solveSnap = st;
+  paintSolveNote();
+  const key = `${st.enabled}|${st.job ? st.job.url : ''}`;
+  if (key !== solveKey) {
+    solveKey = key;
+    renderRows();
+  }
+}
+async function toggleSolveTest(btn) {
+  const url = btn.dataset.url;
+  const busy = solveSnap.job && solveSnap.job.url === url;
+  btn.disabled = true;
+  const res = await fetch(busy ? '/api/solve-test/stop' : '/api/solve-test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  }).catch(() => null);
+  const data = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok || !data.ok) {
+    btn.disabled = false;
+    if (!busy) showToast({ kicker: '🧪 Not started', title: postTitle(url), body: data.error || 'The server did not answer.', tone: 'bad' });
+    return;
+  }
+  if (!busy) {
+    mySolve = url;
+    solveSnap = { ...solveSnap, job: { url, rounds: 0 } };
+    attachEvents();
+  }
+  solveKey = '';
+  renderRows();
+  pollStatus();
+}
+document.getElementById('solveTest').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  const res = await fetch('/api/solve-test/enabled', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on }),
+  }).catch(() => null);
+  const data = res ? await res.json().catch(() => null) : null;
+  if (data && data.ok) applySolveTest(data);
+  else e.target.checked = !on;
+});
+
 // Pencil icon: fill a relay email or phone by hand.
 const PENCIL_ICON =
   '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M11.2 2.3l2.5 2.5-7.9 7.9-3.1.6.6-3.1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
@@ -2239,7 +2425,17 @@ function handleEvent(e) {
     addLog(`refresh: ${words[e.outcome]}: ${e.url}`);
   } else if (e.type === 'post-scrape') {
     if (e.phase === 'start') addLog(`▶ scraping one post: ${e.url}`);
+    else if (e.phase === 'captcha') addLog(`▶ 🧩 ${e.message} (${e.proxy}): ${e.url}`);
     else addLog(`▶ ${e.outcome}${e.tried ? ` (${e.tried} proxies)` : ''}: ${e.message} ${e.url}`);
+  } else if (e.type === 'captcha-solve') {
+    // main scrape: the captcha solver on a gated visit
+    if (e.phase === 'start') addLog(`🧩 captcha on ${e.proxy}: solving it on this proxy: ${e.url}`);
+    else if (e.phase === 'result') addLog(`🧩 ${e.signal === 'success' ? `captcha solved in ${e.seconds} s` : `captcha not solved (${e.message || e.signal})`} (${e.proxy}): ${e.url}`);
+    else addLog(`🧩 ${e.message} (${e.proxy}): ${e.url}`);
+  } else if (e.type === 'solve-test') {
+    if (e.phase === 'start') addLog(`🧪 solve test started: ${e.url}`);
+    else if (e.phase === 'round') addLog(`🧪 round ${e.round}: ${e.kind} "${e.prompt}" answered in ${(e.ms / 1000).toFixed(1)} s: ${JSON.stringify(e.answer)}`);
+    else addLog(`🧪 ${e.outcome}: ${e.message} ${e.url}`);
   } else if (e.type !== 'collected') {
     addLog(JSON.stringify(e));
   }

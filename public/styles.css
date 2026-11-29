@@ -97,6 +97,11 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-focus); ou
 .livestrip.running .dot { background: var(--color-accent); }
 .live-state { color: var(--color-ink-2); font-weight: 500; min-width: 7ch; }
 .livestrip.running .live-state { color: var(--color-accent); }
+.live-endpoint { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.live-endpoint .ep-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-rule-2); flex: none; }
+.live-endpoint.is-up .ep-dot { background: var(--color-ok); }
+.live-endpoint.is-down .ep-dot { background: var(--color-bad); }
+.live-endpoint.is-down { color: var(--color-bad); }
 .live-item b { font-family: var(--font-outlier); font-weight: 500; color: var(--color-ink); font-variant-numeric: tabular-nums slashed-zero; }
 .signout { flex: none; }
 
@@ -269,6 +274,7 @@ a.title-clamp:hover { color: var(--color-accent); text-decoration: underline; }
   transition: border-color var(--dur-short) var(--ease-out);
 }
 .relay-copy:hover { border-color: var(--color-cool); }
+.solved-tag { display: inline-block; margin-left: var(--space-3xs); font-size: var(--text-xs); color: var(--color-ok); white-space: nowrap; }
 .relay-copy:active { transform: translateY(1px); }
 .relay-copy:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .relay-copy.copied { background: var(--color-ok-soft); border-color: var(--color-ok); color: var(--color-ok); }
@@ -300,6 +306,25 @@ a.title-clamp:hover { color: var(--color-accent); text-decoration: underline; }
 .post-scrape:disabled { opacity: 0.55; cursor: not-allowed; }
 .post-scrape.busy { color: var(--color-accent); border-color: var(--color-accent); background: var(--color-accent-soft); }
 .post-scrape.busy:hover { background: var(--color-bad-soft); border-color: var(--color-bad); color: var(--color-bad); }
+
+/* 🧪 Captcha solve test (optional): same shape as the row buttons above. */
+.solve-test {
+  position: relative; display: inline-grid; place-items: center; flex: none;
+  width: var(--icon-btn); height: var(--icon-btn); padding: 0;
+  border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill);
+  background: transparent; color: var(--color-ink-2); font: 500 var(--text-xs)/1 var(--font-body); cursor: pointer;
+  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+}
+.solve-test::after { content: ""; position: absolute; inset: -5px; }
+.solve-test:hover { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.solve-test:active { transform: translateY(1px); }
+.solve-test:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.solve-test:disabled { opacity: 0.55; cursor: not-allowed; }
+.solve-test.busy { color: var(--color-accent); border-color: var(--color-accent); background: var(--color-accent-soft); }
+.solve-test.busy:hover { background: var(--color-bad-soft); border-color: var(--color-bad); color: var(--color-bad); }
+.solve-chk { grid-column: 1 / -1; }
+.solve-note { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--color-muted); }
+.solve-note:empty { display: none; }
 .post-scraping { color: var(--color-accent); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; }
 .del-row:hover { border-color: var(--color-bad); color: var(--color-bad); background: var(--color-bad-soft); }
 .del-row.on { border-color: var(--color-bad); color: var(--color-bad); background: var(--color-bad-soft); }
@@ -458,6 +483,13 @@ a.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: non
 .tpl-first { font-size: var(--text-xs); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tpl-boxes { display: flex; flex-wrap: wrap; gap: var(--space-3xs); min-width: 0; }
 .tpl-box { font-family: var(--font-outlier); font-size: var(--text-xs); color: var(--color-ink-2); overflow-wrap: anywhere; }
+/* LLM gateway alert: small, one line of why. */
+.gwdialog { width: min(420px, calc(100% - 2 * var(--space-md))); padding: 0; border: var(--rule-hair) solid var(--color-bad); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); }
+.gwdialog::backdrop { background: color-mix(in oklab, var(--color-paper-3) 50%, transparent); }
+.gwdialog form { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-lg); }
+.gwdialog h2 { margin: 0; font-size: var(--text-md); color: var(--color-bad); }
+.gwdialog .dhint { margin: 0; overflow-wrap: anywhere; }
+
 /* Template dialog. */
 .tpldialog { width: min(720px, calc(100% - 2 * var(--space-md))); max-height: calc(100dvh - 2 * var(--space-md)); padding: 0; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); }
 .tpldialog::backdrop { background: color-mix(in oklab, var(--color-paper-3) 72%, transparent); }
@@ -759,6 +791,23 @@ a.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: non
 }
 .live-alert[hidden] { display: none; }
 .live-alert b { color: var(--color-bad); font-weight: 600; }
+
+/* Top bar: captcha solver state */
+.live-solver {
+  display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 0 var(--space-xs); min-height: 24px;
+  border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: transparent;
+  color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; cursor: help;
+}
+.live-solver[hidden] { display: none; }
+.live-solver b { color: var(--color-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.live-solver.is-busy { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-ink); animation: solver-pulse 1.6s ease-in-out infinite; }
+.live-solver.is-busy b { color: var(--color-accent); }
+.live-solver.is-bad b { color: var(--color-bad); }
+.live-solver.is-off { border-style: dashed; }
+.live-solver-post { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-2); text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 2px; }
+.live-solver-post:hover { color: var(--color-accent); text-decoration-color: var(--color-accent); }
+@keyframes solver-pulse { 50% { box-shadow: 0 0 0 3px var(--color-accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .live-solver.is-busy { animation: none; } }
 .tracer .stat.is-low { background: var(--color-bad-soft); box-shadow: inset 0 0 0 1px var(--color-bad); }
 .tracer .stat.is-low .k { color: var(--color-ink); }
 .tracer .stat.is-low .v { color: var(--color-bad); }

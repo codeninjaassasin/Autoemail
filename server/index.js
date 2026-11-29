@@ -16,12 +16,20 @@ const templates = require('./templates');
 const scraper = require('./scraper');
 const refresher = require('./scraper/refresher');
 const postScrape = require('./scraper/postScrape');
+const solveTest = require('./scraper/solveTest');
+const captchaSolve = require('./scraper/captchaSolve');
 const contacts = require('./contacts');
 const proxies = require('./proxies');
 const settings = require('./settings');
 const posts = require('./posts');
 const areas = require('./data/areas');
 const categories = require('./data/categories');
+
+// A stray browser-automation error (a Playwright protocol race, a closed page)
+// must not take the whole server down with every running job. Log it instead.
+process.on('unhandledRejection', (err) => {
+  console.error('[unhandledRejection]', err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err);
+});
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -55,7 +63,7 @@ app.use(auth.guard);
 // Admin-only parts of the app: Gmail accounts and connecting them, templates,
 // automatic drafts, drafted emails, replies, analytics, the storage format, and
 // listed posts not scraped yet. Members (no password) see the scraped list only.
-const ADMIN_ONLY = /^\/(api\/(accounts|templates|analytics|automation|reminders|replies|db-format|connect|posts)(\/|$)|connect\/|oauth\/)/;
+const ADMIN_ONLY = /^\/(api\/(accounts|templates|analytics|automation|reminders|replies|db-format|connect|posts|solve-test)(\/|$)|connect\/|oauth\/)/;
 app.use((req, res, next) => {
   if (req.admin || !ADMIN_ONLY.test(req.path)) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({ ok: false, error: 'Admin sign-in required.', admin: true });
@@ -354,7 +362,7 @@ app.post('/api/settings', saveSettings);
 
 // --- Tracer / status ---
 app.get('/api/status', (req, res) =>
-  res.json({ ...scraper.snapshot(), refresh: refresher.snapshot(), postScrapes: postScrape.snapshot() })
+  res.json({ ...scraper.snapshot(), refresh: refresher.snapshot(), postScrapes: postScrape.snapshot(), solveTest: solveTest.snapshot(), captchaSolver: { ...captchaSolve.snapshot(), solvedTotal: contacts.countSolved() } })
 );
 
 // --- Scrape one post now (▶ on a row not scraped yet): a temporary worker
@@ -369,6 +377,20 @@ app.post('/api/scrape/post', (req, res) => {
 app.post('/api/scrape/post/stop', (req, res) => {
   res.json({ ok: postScrape.stop((req.body || {}).url) });
 });
+
+// --- Captcha solve test (optional, off by default): one post, no proxy,
+// solved by hcaptcha-challenger (solver/, Gemini key in .env), 30 tests a day.
+app.post('/api/solve-test', (req, res) => {
+  const r = solveTest.start((req.body || {}).url, broadcast);
+  if (r.error) return res.status(r.status || 400).json({ ok: false, error: r.error });
+  res.json({ ok: true });
+});
+app.post('/api/solve-test/stop', (req, res) => res.json({ ok: solveTest.stop() }));
+app.post('/api/solve-test/enabled', (req, res) => {
+  solveTest.setEnabled(!!(req.body || {}).on);
+  res.json({ ok: true, ...solveTest.snapshot() });
+});
+app.get('/api/solve-test/history', (req, res) => res.json(solveTest.history()));
 
 // --- Relay refresh for unsent contacts (separate from the scrape run) ---
 app.post('/api/refresh/start', (req, res) => {
@@ -615,6 +637,7 @@ app.post('/api/scrape/start', (req, res) => {
   const params = paramsFrom({ ...req.query, ...(req.body || {}) });
   if (!params.areas.length) return res.status(400).json({ ok: false, error: 'Select at least one area.' });
   recentEvents.length = 0;
+  captchaSolve.resetTotals(); // the hCaptcha tiles count this run only
   // Fire-and-forget: the run outlives this request.
   scraper.runForever(params, broadcast).catch(() => {});
   res.json({ ok: true });

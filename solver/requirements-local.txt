@@ -1,0 +1,11 @@
+# Local solver (no Gemini): DINOv2 / SigLIP as the eye, Qwen via Ollama as the brain.
+torch>=2.5
+torchvision>=0.20
+transformers>=4.50
+sentencepiece
+protobuf
+pillow
+numpy
+scipy
+scikit-learn
+opencv-python-headless

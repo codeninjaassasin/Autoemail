@@ -9,7 +9,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test \"test/**/*.test.js\"",
-    "admin-password": "node scripts/admin-password.js"
+    "admin-password": "node scripts/admin-password.js",
+    "solver:install": "uv venv --python 3.12 solver/.venv && uv pip install --python solver/.venv/bin/python -r solver/requirements.txt"
   },
   "dependencies": {
     "@azure/msal-node": "^2.16.2",

@@ -6,9 +6,13 @@ node_modules/
 # and their backups/archives. The app recreates data/ files on demand.
 /data/
 
+# Python venv for the captcha solve test (npm run solver:install)
+solver/.venv/
+
 # Logs / throwaway test scripts
 *.log
 _*.js
 
 # Hallmark design runs: screenshots hold live contact data
 .hallmark/
+__pycache__/

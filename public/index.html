@@ -31,9 +31,11 @@
           <span class="dot" id="bar-dot" aria-hidden="true"></span>
           <span class="live-state" id="bar-status">Idle</span>
           <span class="live-alert" id="bar-alert" hidden></span>
+          <span class="live-solver" id="bar-solver" hidden></span>
           <span class="live-item"><b id="bar-workers">0/0</b> workers</span>
           <span class="live-item"><b id="bar-queue">0</b> queued</span>
           <span class="live-item"><b id="bar-stored">0</b> stored</span>
+          <span class="live-item live-endpoint" id="bar-endpoint" title="LLM endpoint (Qwen): not checked yet"><span class="ep-dot" aria-hidden="true"></span>Qwen endpoint</span>
           <span class="live-item"><b id="bar-ram">…</b> rss</span>
         </div>
         <label class="alerttoggle" data-admin-only title="Desktop notifications in this browser: a new draft to send, and replies. Keep this page open in a tab.">
@@ -60,6 +62,8 @@
               <div class="stat"><span class="k">New posts waiting</span><span class="v mono" id="t-newq" title="Posts not in the contact list yet. Workers always take these first.">0</span></div>
               <div class="stat stat-ok"><span class="k">Stored contacts</span><span class="v mono" id="t-stored">0</span></div>
               <div class="stat stat-ok"><span class="k">Relays caught</span><span class="v mono" id="t-relays">0</span></div>
+              <div class="stat stat-ok" id="stat-hc-passed" title="Puzzles the solver passed, out of the solves that got a puzzle"><span class="k">hCaptcha passed</span><span class="v mono" id="t-hc-passed">0</span></div>
+              <div class="stat stat-ok" id="stat-hc-relays" title="Relays caught after the solver passed hCaptcha, out of all passes"><span class="k">Relays from passed hCaptcha</span><span class="v mono" id="t-solved">0</span></div>
               <div class="stat stat-bad"><span class="k">Gated by captcha</span><span class="v mono" id="t-gated">0</span></div>
               <div class="stat"><span class="k">Proxies usable</span><span class="v mono" id="t-proxu">0</span></div>
               <div class="stat"><span class="k">Attempts</span><span class="v mono" id="t-attempts">0</span></div>
@@ -109,6 +113,7 @@
                   <label class="p chk"><input type="checkbox" id="loop" /><span>Loop continuously</span></label>
                   <label class="p chk"><input type="checkbox" id="useProxies" /><span>Use proxy pool</span></label>
                   <label class="p chk"><input type="checkbox" id="headless" checked /><span>Headless (uncheck to watch the browser)</span></label>
+                  <label class="p chk solve-chk" title="Adds a 🧪 button to rows without a relay. It tests one post at a time with no proxy: hcaptcha-challenger solves hCaptcha with Gemini (GEMINI_API_KEY in .env), up to 30 tests a day."><input type="checkbox" id="solveTest" /><span>Captcha solve test (hcaptcha-challenger) <small class="solve-note" id="solveNote"></small></span></label>
                 </div>
                 <div class="actions">
                   <button id="startScrape" class="btn btn--primary" type="button">Start scraping</button>
@@ -346,6 +351,13 @@
       </main>
     </div>
 
+    <dialog id="gwDialog" class="gwdialog" aria-labelledby="gwDialogTitle">
+      <form method="dialog">
+        <h2 id="gwDialogTitle">Check your endpoint: Qwen isn't working now</h2>
+        <p class="dhint" id="gwDialogBody">The captcha solver is answering with SigLIP alone until the LLM gateway replies again.</p>
+        <div class="dactions"><span class="dgap"></span><button class="btn btn--primary" type="submit">OK</button></div>
+      </form>
+    </dialog>
     <dialog id="tplDialog" class="tpldialog" aria-labelledby="tplDialogTitle">
       <form id="tplForm" method="dialog" novalidate>
         <h2 id="tplDialogTitle">New template</h2>

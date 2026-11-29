@@ -9,6 +9,7 @@ const solver = require('./solver');
 const { fetchFreeProxies } = require('./proxySource');
 const { collectPosts, PER_AREA_CAP } = require('./collectPosts');
 const { workPost, NET_ERR } = require('./workPost');
+const captchaSolve = require('./captchaSolve');
 const { makeBroker } = require('./broker');
 const { refreshPool } = require('./proxyRefresh');
 
@@ -32,6 +33,7 @@ const state = {
   parked: 0,
   attempts: 0,
   relaysCaught: 0,
+  relaysBySolver: 0, // relays caught right after a passed captcha solve (this run)
   gated: 0,
   proxyFresh: 0,
   proxyRelax: 0,
@@ -261,6 +263,7 @@ async function runWorker(ctx, myToken) {
         }
         try {
           context = await ctx.browser.newContext({ userAgent: UA, proxy: { server: proxy } });
+          context.hcaptchaVia = captchaSolve.enabled() ? await captchaSolve.routeCaptchaDirect(context) : null;
         } catch {
           proxy = null;
           continue;
@@ -288,9 +291,26 @@ async function runWorker(ctx, myToken) {
         if (proxy) (item.tried || (item.tried = new Set())).add(proxy);
 
         let workContext = context;
-        if (!ctx.useProxies) workContext = await ctx.browser.newContext({ userAgent: UA });
+        if (!ctx.useProxies) {
+          workContext = await ctx.browser.newContext({ userAgent: UA });
+          workContext.hcaptchaVia = captchaSolve.enabled() ? await captchaSolve.routeCaptchaDirect(workContext) : null;
+        }
 
-        const row = await workPost(workContext, item.url, { solver, replyWaitMs: ctx.replyWaitMs, pageTimeoutMs: ctx.pageTimeoutMs });
+        // A gated reply: solve the captcha on this tab and proxy (one solve
+        // at a time across the app; while one runs, the visit ends gated as before).
+        const onCaptcha = async (page, gate, reply) => {
+          const s = await captchaSolve.solveOnPage(page, ctx.cdpPort, item.url, proxy || '', gate, reply);
+          if (!s.started) return null;
+          emit({ type: 'captcha-solve', phase: 'start', url: item.url, proxy: proxy || 'no proxy' });
+          const r = await s.done;
+          emit({ type: 'captcha-solve', phase: 'result', url: item.url, proxy: proxy || 'no proxy', signal: r.signal, seconds: r.seconds, message: r.message || '' });
+          return { signal: r.signal, seconds: r.seconds, message: r.message || '', rounds: r.rounds || [] };
+        };
+        const row = await workPost(workContext, item.url, { solver, replyWaitMs: ctx.replyWaitMs, pageTimeoutMs: ctx.pageTimeoutMs, onCaptcha });
+        if (row.solver) {
+          const rec = captchaSolve.recordSolvedVisit({ source: 'scrape', url: item.url, proxy: proxy || '', row, via: workContext.hcaptchaVia });
+          emit({ type: 'captcha-solve', phase: 'after', url: item.url, proxy: proxy || 'no proxy', relay: rec.relay, message: rec.summary });
+        }
         row.area = item.area;
         row.category = item.category;
         state.processed++;
@@ -328,6 +348,7 @@ async function runWorker(ctx, myToken) {
             if (row.relay && !item.relayCounted) {
               item.relayCounted = true;
               state.relaysCaught++;
+              if (saved.solvedBy === 'captcha-solver' && row.solver && row.solver.signal === 'success') state.relaysBySolver++;
             }
             emit({ type: 'post', row: saved });
           } else if (!item.stored) {
@@ -343,12 +364,13 @@ async function runWorker(ctx, myToken) {
         // The page loaded cleanly but has no reply button: there is no relay to
         // catch, so another proxy would only see the same page.
         const noReply = !!row.noReply && proxyWorked && !!row.title;
+        if (noReply && row.repliesOff) posts.update(item.url, { repliesOff: true }); // never queue it again
         const triedCount = item.tried ? item.tried.size : item.attempts;
         if (row.relay || gone || noReply || item.terminal) {
           ctx.pending.delete(item.url); // finished — a later cycle may queue it again
           if (gone || noReply || item.terminal === 'duplicate') {
             state.dropped++;
-            emit({ type: 'dropped', url: item.url, reason: gone ? 'gone' : noReply ? 'no reply button' : item.terminal });
+            emit({ type: 'dropped', url: item.url, reason: gone ? 'gone' : noReply ? (row.repliesOff ? 'poster turned replies off' : 'no reply button') : item.terminal });
           }
         } else if (triedCount >= ctx.maxProxiesPerPost) {
           ctx.pending.delete(item.url);
@@ -408,6 +430,7 @@ async function runForever(params, onEvent = () => {}) {
     parked: 0,
     attempts: 0,
     relaysCaught: 0,
+    relaysBySolver: 0,
     gated: 0,
     proxyFresh: 0,
     proxyRelax: 0,
@@ -434,12 +457,15 @@ async function runForever(params, onEvent = () => {}) {
   try {
     emit({ type: 'preflight' });
     await preflightBrowser(headless);
-    browser = await launchBrowser({ headless });
+    // DevTools on localhost so the captcha solver can attach to a worker's tab.
+    const cdpPort = await captchaSolve.freePort();
+    browser = await launchBrowser({ headless, args: captchaSolve.cdpArgs(cdpPort) });
     activeBrowser = browser;
     emit({ type: 'run-started', areas, categories, concurrency, loop, useProxies, headless, maxProxiesPerPost, solver: state.solver });
 
     const queue = [];
     const ctx = {
+      cdpPort, // the browser's DevTools port, for the captcha solver
       queue, // posts already stored (relay re-visits)
       newQueue: [], // posts not stored yet — always served first
       inFlight: 0,
@@ -499,6 +525,8 @@ async function runForever(params, onEvent = () => {}) {
               for (const url of urls) {
                 const row = stored.get(url);
                 if (seen.has(url) || ctx.pending.has(url) || (row && row.sent)) continue;
+                const known = posts.find(url);
+                if (known && known.repliesOff) continue; // poster turned replies off: no relay to catch
                 seen.add(url);
                 ctx.pending.add(url);
                 // A row marked sent/red before its first scrape is still a new post.
