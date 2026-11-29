@@ -12,6 +12,11 @@
 // The job ends when the relay is caught, the post is gone, or it runs out of
 // usable proxies / the per-post budget. Independent of the main scrape and the
 // relay refresh; all jobs share one browser, closed when the last one ends.
+//
+// Captcha: when a visit's reply is gated by hCaptcha, the captcha solver
+// (captchaSolve.js) solves it on that same page and proxy instead of moving
+// on. One solve at a time across all jobs; a visit that hits a captcha while
+// another solve runs is cooled and replaced as before.
 
 const { launchBrowser } = require('./launch');
 const config = require('../config');
@@ -22,6 +27,7 @@ const settings = require('../settings');
 const solver = require('./solver');
 const { httpGet, UA } = require('./httpGet');
 const { workPost, NET_ERR } = require('./workPost');
+const captchaSolve = require('./captchaSolve');
 
 const MAX_JOBS = 5; // posts being scraped at once
 const RACE_LANES = 4; // proxies tried in parallel on one post
@@ -30,6 +36,7 @@ const RESULT_TTL_MS = 10 * 60 * 1000; // finished jobs stay in the status this l
 const jobs = new Map(); // url -> job
 let browser = null;
 let launching = null;
+let cdpPort = 0; // the shared browser's DevTools port, for the captcha solver
 let emit = () => {};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -54,7 +61,13 @@ function params() {
 async function liveBrowser(headless) {
   if (browser && browser.isConnected()) return browser;
   if (!launching) {
-    launching = launchBrowser({ headless }).finally(() => {
+    launching = (async () => {
+      // DevTools on localhost only, so the captcha solver can attach to a visit's tab.
+      const port = await captchaSolve.freePort();
+      const b = await launchBrowser({ headless, args: captchaSolve.cdpArgs(port) });
+      cdpPort = port;
+      return b;
+    })().finally(() => {
       launching = null;
     });
   }
@@ -116,7 +129,8 @@ function visitSummary(job) {
     [v.netError, 'network error'],
     [v.noRelay, 'page loaded, no relay'],
   ].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
-  return parts.length ? ` Visits: ${parts.join(', ')}.` : '';
+  const solves = job.solves.length ? ` Captcha solver: ${job.solves.filter((x) => x.signal === 'success').length} of ${job.solves.length} passed.` : '';
+  return (parts.length ? ` Visits: ${parts.join(', ')}.` : '') + solves;
 }
 
 function finish(job, outcome, message) {
@@ -132,6 +146,7 @@ async function work(job) {
   const tried = new Set();
   const open = new Set(); // contexts of visits in flight, closed when the job ends
   job.abort = () => {
+    for (const kill of job.solveKills) kill();
     for (const c of open) c.close().catch(() => {});
   };
   let stored = false; // a contact (ad-text phone/email) was saved along the way
@@ -152,6 +167,7 @@ async function work(job) {
       try {
         const b = await liveBrowser(p.headless); // relaunched if it crashed
         context = await b.newContext({ userAgent: UA, proxy: { server } });
+        context.hcaptchaVia = captchaSolve.enabled() ? await captchaSolve.routeCaptchaDirect(context) : null;
         contextFails = 0;
       } catch (err) {
         // A browser problem, not the proxy's fault: don't spend the proxy.
@@ -171,6 +187,7 @@ async function work(job) {
           replyWaitMs: p.replyWaitMs,
           pageTimeoutMs: p.pageTimeoutMs,
           failFastReply: true,
+          onCaptcha: (page, gate) => solveHere(job, page, server, gate),
         });
       } catch {
         /* context closed under it */
@@ -179,6 +196,7 @@ async function work(job) {
         job.racing = open.size;
         await context.close().catch(() => {});
       }
+      if (row && row.solver) logSolvedVisit(job, server, row, context.hcaptchaVia);
       if (job.finishedAt || !row) continue; // another lane won, or stopped
 
       const note = row.note || '';
@@ -237,6 +255,36 @@ async function work(job) {
   }
 }
 
+function logSolvedVisit(job, server, row, via) {
+  const rec = captchaSolve.recordSolvedVisit({ source: 'post-scrape', url: job.url, proxy: server, row, via });
+  const entry = [...job.solves].reverse().find((x) => x.proxy === server && !x.replyLog);
+  if (entry) Object.assign(entry, { relay: rec.relay, hcaptchaVia: rec.hcaptchaVia, replyLog: rec.replyLog });
+  emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, message: rec.summary });
+}
+
+// A visit's reply is gated by hCaptcha: solve it on this page and proxy.
+// Resolves to { signal, seconds } once the solver is done, or null when no
+// solve could start (the visit then ends as gated, as before).
+async function solveHere(job, page, server, gate) {
+  if (job.finishedAt) return null;
+  const s = cdpPort ? await captchaSolve.solveOnPage(page, cdpPort, job.url, server, gate) : { started: false, why: 'browser has no DevTools port' };
+  if (!s.started) {
+    // say why, so the log shows the solver was considered
+    emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, message: `captcha shown, solver not started: ${s.why}` });
+    return null;
+  }
+  job.solving++;
+  job.solveKills.add(s.kill);
+  emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, message: 'captcha shown, solving it on this proxy' });
+  const res = await s.done;
+  job.solving--;
+  job.solveKills.delete(s.kill);
+  job.solves.push({ proxy: server, signal: res.signal, seconds: res.seconds });
+  const passed = res.signal === 'success';
+  emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, signal: res.signal, seconds: res.seconds, message: passed ? `captcha solved in ${res.seconds} s, waiting for the relay` : `captcha not solved (${res.message || res.signal})` });
+  return { signal: res.signal, seconds: res.seconds, message: res.message || '', rounds: res.rounds || [] };
+}
+
 // Start a temporary worker for one post. Returns { ok } or { error, status }.
 function start(url, onEvent) {
   if (onEvent) emit = onEvent;
@@ -250,7 +298,7 @@ function start(url, onEvent) {
   if (active().length >= MAX_JOBS) return { error: `${MAX_JOBS} posts are already being scraped. Wait for one to finish.`, status: 429 };
   if (!proxies.usable().length) return { error: 'No usable proxies right now. Start a scrape with proxies on to verify some.', status: 409 };
 
-  const job = { url, startedAt: Date.now(), tried: 0, racing: 0, visits: { relay: 0, captcha: 0, replyBlocked: 0, netError: 0, noRelay: 0 }, stopped: false, finishedAt: null, outcome: null, message: '' };
+  const job = { url, startedAt: Date.now(), tried: 0, racing: 0, visits: { relay: 0, captcha: 0, replyBlocked: 0, netError: 0, noRelay: 0 }, solving: 0, solves: [], solveKills: new Set(), stopped: false, finishedAt: null, outcome: null, message: '' };
   jobs.set(url, job);
   emit({ type: 'post-scrape', phase: 'start', url });
   work(job);
@@ -268,7 +316,7 @@ function stop(url) {
 function snapshot() {
   const now = Date.now();
   for (const [url, j] of jobs) if (j.finishedAt && now - j.finishedAt > RESULT_TTL_MS) jobs.delete(url);
-  const list = [...jobs.values()].map(({ stopped, abort, ...j }) => j);
+  const list = [...jobs.values()].map(({ stopped, abort, solveKills, ...j }) => j);
   return { max: MAX_JOBS, active: list.filter((j) => !j.finishedAt).length, jobs: list };
 }
 

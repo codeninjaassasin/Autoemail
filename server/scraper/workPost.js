@@ -47,6 +47,8 @@ async function readReplyPanel(page, row) {
 //   row.relay          relay email captured (success)
 //   row.captchaBlocked reply was hCaptcha-gated on this exit (rotate + retry)
 //   row.note           block / network error marker
+//   row.solver         { signal, seconds } when opts.onCaptcha ran a captcha solve
+//   row.replyLog       Craigslist's answer to each reply step, with seconds since the visit began
 async function workPost(context, url, opts = {}) {
   const solver = opts.solver;
   const replyWaitMs = Math.max(4000, Math.min(Number(opts.replyWaitMs) || 25000, 120000));
@@ -61,12 +63,23 @@ async function workPost(context, url, opts = {}) {
     relay: null,
     captchaBlocked: false,
     note: '',
+    replyLog: [],
   };
+  const t0 = Date.now();
 
   const page = await context.newPage();
+  // Dismiss dialogs ourselves. Without a listener Playwright dismisses them on
+  // its own, and when the captcha solver (attached over CDP) dismissed the
+  // same dialog first, Playwright's attempt failed with "No dialog is
+  // showing" as an unhandled rejection that crashed the server (2026-11-27).
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
   let replyGated = false;
   let replyEmail = null;
   let siteKey = null;
+  // The latest reply gate as Craigslist sent it (raw, never logged): the
+  // captcha solver can finish the reply flow itself with it when Craigslist's
+  // own page gave up on its hCaptcha widget (see solver/hcaptcha_solve.py).
+  const gate = { service: '', nonce: '', siteKey: '' };
   const replyPhones = [];
   // failFastReply: stop the visit as soon as a reply request fails, instead of
   // waiting out replyWaitMs. Many exits load the page but can't reach the reply
@@ -89,10 +102,19 @@ async function workPost(context, url, opts = {}) {
     if (opts.failFastReply && res.status() >= 400) replyFailed = replyFailed || `status ${res.status()}`;
     try {
       const body = await res.text();
+      // Craigslist's answer to each reply step (init, popup, mailto, ...), so
+      // a lost relay after a passed captcha can be traced.
+      row.replyLog.push({ t: Math.round((Date.now() - t0) / 1000), step: u.split('?')[0].split('/').pop(), status: res.status(), body: body.replace(/[0-9a-f]{20,}|[A-Za-z0-9_-]{40,}/g, '…').slice(0, 140) });
       if (/siteKey_hCaptcha/i.test(body)) {
         replyGated = true;
         const m = body.match(/"siteKey_hCaptcha"\s*:\s*"([^"]+)"/i);
         if (m) siteKey = m[1];
+        const n = body.match(/"nonce"\s*:\s*"([^"]+)"/i);
+        if (/\/init(\?|$)/.test(u.split('?')[0] + '?') && n && m) {
+          gate.service = u.split('?')[0].replace(/\/init$/, '/__SERVICE_ID__');
+          gate.nonce = n[1];
+          gate.siteKey = m[1];
+        }
       }
       const em = emailsFrom(body).filter((e) => /craigslist\.org$/i.test(e));
       if (em.length) replyEmail = em[0];
@@ -147,9 +169,10 @@ async function workPost(context, url, opts = {}) {
       // The reply modal can take several seconds to finish loading and render
       // the email/phone. Poll the panel until a contact appears (or a captcha is
       // shown, or the budget runs out) instead of reading it once, too early.
-      const deadline = Date.now() + replyWaitMs;
+      let deadline = Date.now() + replyWaitMs;
       const opened = new Set();
       let captchaSince = 0;
+      let solveTried = false;
       while (Date.now() < deadline) {
         if (replyFailed) {
           row.note = `reply blocked (${replyFailed})`;
@@ -181,9 +204,24 @@ async function workPost(context, url, opts = {}) {
           .locator('#captcha-goes-here-1 iframe, iframe[src*="hcaptcha"]')
           .count()
           .catch(() => 0);
-        if (captchaShown && n === 0) {
+        if (opts.debug) opts.debug({ t: Date.now(), headers: n, captchaShown, replyGated, replyFailed, solveTried });
+        // Gated: the hCaptcha frame is on the page, or Craigslist's reply
+        // answer carried an hCaptcha site key.
+        if ((captchaShown || replyGated) && n === 0) {
           if (!captchaSince) captchaSince = Date.now();
-          else if (Date.now() - captchaSince > 8000) break;
+          else if (opts.onCaptcha && !solveTried && Date.now() - captchaSince > 3000) {
+            // Still gated after 3 s: solve the captcha on this page, same proxy
+            // (opts.onCaptcha resolves when the solver is done, or null when no
+            // solve could start). Then give Craigslist up to 90 s to show the options.
+            solveTried = true;
+            const solved = await opts.onCaptcha(page, gate.nonce ? { ...gate } : null).catch(() => null);
+            if (solved) {
+              row.solver = solved;
+              deadline = Date.now() + 90000; // Craigslist can be slow to show the options after a pass
+              captchaSince = 0;
+              continue;
+            }
+          } else if (Date.now() - captchaSince > 8000) break;
         }
         // CL's own failure message in the reply panel — record it and stop.
         const errText = await page

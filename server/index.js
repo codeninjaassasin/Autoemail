@@ -17,12 +17,19 @@ const scraper = require('./scraper');
 const refresher = require('./scraper/refresher');
 const postScrape = require('./scraper/postScrape');
 const solveTest = require('./scraper/solveTest');
+const captchaSolve = require('./scraper/captchaSolve');
 const contacts = require('./contacts');
 const proxies = require('./proxies');
 const settings = require('./settings');
 const posts = require('./posts');
 const areas = require('./data/areas');
 const categories = require('./data/categories');
+
+// A stray browser-automation error (a Playwright protocol race, a closed page)
+// must not take the whole server down with every running job. Log it instead.
+process.on('unhandledRejection', (err) => {
+  console.error('[unhandledRejection]', err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err);
+});
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -355,7 +362,7 @@ app.post('/api/settings', saveSettings);
 
 // --- Tracer / status ---
 app.get('/api/status', (req, res) =>
-  res.json({ ...scraper.snapshot(), refresh: refresher.snapshot(), postScrapes: postScrape.snapshot(), solveTest: solveTest.snapshot() })
+  res.json({ ...scraper.snapshot(), refresh: refresher.snapshot(), postScrapes: postScrape.snapshot(), solveTest: solveTest.snapshot(), captchaSolver: captchaSolve.snapshot() })
 );
 
 // --- Scrape one post now (▶ on a row not scraped yet): a temporary worker

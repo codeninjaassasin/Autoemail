@@ -1144,6 +1144,73 @@ function renderAccuracy(s) {
   }
 }
 
+// Top bar: is the captcha solver running right now? (▶ visits and the 🧪 test)
+function fmtClock(sec) {
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+function postSlug(url) {
+  const m = String(url || '').match(/\/d\/([^/]+)/);
+  return m ? m[1] : url;
+}
+// The post being solved, as a short link that opens it.
+function solverPostLink(url) {
+  return `<a class="live-solver-post" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}">${esc(postSlug(url))}</a>`;
+}
+const SOLVE_RESULT = { success: 'passed', failure: 'rejected by hCaptcha', timeout: 'ran out of time', challenge_execution_timeout: 'ran out of time', 'no-challenge': 'no puzzle opened', error: 'error' };
+// "Check your endpoint" alert: once each time the solvers find the LLM
+// gateway (Qwen) down, not again until it has worked in between.
+let gwAlertedFor = null;
+function renderGatewayAlert(cs) {
+  const g = cs && cs.gateway;
+  const dlg = document.getElementById('gwDialog');
+  if (!g || !dlg) return;
+  const recovered = !gwAlertedFor || (g.upAt && g.upAt > gwAlertedFor); // worked since the last alert
+  if (g.up === false && g.downAt && recovered) {
+    gwAlertedFor = g.downAt;
+    const when = new Date(g.downAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('gwDialogBody').textContent = `The LLM gateway stopped answering at ${when}${g.why ? ` (${g.why.replace(/^RuntimeError: /, '').slice(0, 140)})` : ''}. The captcha solver is answering with SigLIP alone until it replies again.`;
+    if (!dlg.open) dlg.showModal();
+  } else if (g.up && dlg.open) {
+    dlg.close();
+  }
+}
+
+function renderSolverBadge(cs, st) {
+  const el = document.getElementById('bar-solver');
+  if (!el) return;
+  if (!cs) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const engine = cs.engine === 'local' ? `local (${cs.eye} + Qwen)` : 'Gemini';
+  const testJob = st && st.job;
+  el.classList.remove('is-busy', 'is-off', 'is-bad');
+  const active = cs.active || (cs.current ? [cs.current] : []);
+  const gwNote = cs.gateway && cs.gateway.up === false ? ' Qwen is down: answering with SigLIP alone.' : '';
+  if (active.length) {
+    el.classList.add('is-busy');
+    const slots = cs.slots > 1 ? ` ${active.length}/${cs.slots}` : '';
+    el.innerHTML = `🧩 Solving captcha${slots} ${active.map((c) => `<b>${fmtClock(c.seconds)}</b> ${solverPostLink(c.url)}`).join(' · ')}`;
+    el.title = active.map((c) => `Captcha solver (${engine}) is working on ${postSlug(c.url)} via ${c.proxy || 'no proxy'}. Started ${fmtClock(c.seconds)} ago.`).join('\n') + gwNote;
+  } else if (testJob) {
+    el.classList.add('is-busy');
+    const sec = Math.round((Date.now() - testJob.startedAt) / 1000);
+    el.innerHTML = `🧪 Solve test <b>${fmtClock(sec)}</b> ${solverPostLink(testJob.url)}`;
+    el.title = `Captcha solve test (no proxy) running on ${postSlug(testJob.url)}.`;
+  } else if (!cs.ready) {
+    el.classList.add('is-off');
+    el.textContent = '🧩 Solver off';
+    el.title = `Captcha solver unavailable: ${cs.why}`;
+  } else {
+    const l = cs.last;
+    const ago = l ? Math.round((Date.now() - l.at) / 60000) : null;
+    if (l && l.signal !== 'success') el.classList.add('is-bad');
+    el.innerHTML = l ? `🧩 Solver idle · last <b>${SOLVE_RESULT[l.signal] || l.signal}</b>` : '🧩 Solver idle';
+    el.title = `Captcha solver ready (${engine}).${l ? ` Last solve: ${SOLVE_RESULT[l.signal] || l.signal} after ${l.seconds} s on ${postSlug(l.url)} via ${l.proxy || 'no proxy'}, ${ago} min ago.${l.message ? ' ' + l.message : ''}` : ' No solve yet since the server started.'}`;
+  }
+}
+
 async function pollStatus() {
   try {
     const s = await (await fetch('/api/status')).json();
@@ -1154,6 +1221,8 @@ async function pollStatus() {
     renderRefresh(s.refresh);
     applyPostScrapes(s.postScrapes);
     applySolveTest(s.solveTest);
+    renderSolverBadge(s.captchaSolver, s.solveTest);
+    renderGatewayAlert(s.captchaSolver);
     // topbar live strip
     const strip = document.getElementById('livestrip');
     strip.classList.toggle('running', !!s.running);
@@ -1489,7 +1558,7 @@ function rowHtml(r) {
   // the ad's phone (the row is then no longer "not scraped").
   const job = r.url ? postJobs.get(r.url) : null;
   const checked = job
-    ? `<span class="post-scraping">Scraping… ${job.tried} ${job.tried === 1 ? 'proxy' : 'proxies'}</span>`
+    ? `<span class="post-scraping">${job.solving ? 'Solving captcha…' : `Scraping… ${job.tried} ${job.tried === 1 ? 'proxy' : 'proxies'}`}</span>`
     : !r.unscraped
       ? fmtChecked(r)
       : '<span class="posted-none">Not scraped</span>';
@@ -2324,7 +2393,13 @@ function handleEvent(e) {
     addLog(`refresh: ${words[e.outcome]}: ${e.url}`);
   } else if (e.type === 'post-scrape') {
     if (e.phase === 'start') addLog(`▶ scraping one post: ${e.url}`);
+    else if (e.phase === 'captcha') addLog(`▶ 🧩 ${e.message} (${e.proxy}): ${e.url}`);
     else addLog(`▶ ${e.outcome}${e.tried ? ` (${e.tried} proxies)` : ''}: ${e.message} ${e.url}`);
+  } else if (e.type === 'captcha-solve') {
+    // main scrape: the captcha solver on a gated visit
+    if (e.phase === 'start') addLog(`🧩 captcha on ${e.proxy}: solving it on this proxy: ${e.url}`);
+    else if (e.phase === 'result') addLog(`🧩 ${e.signal === 'success' ? `captcha solved in ${e.seconds} s` : `captcha not solved (${e.message || e.signal})`} (${e.proxy}): ${e.url}`);
+    else addLog(`🧩 ${e.message} (${e.proxy}): ${e.url}`);
   } else if (e.type === 'solve-test') {
     if (e.phase === 'start') addLog(`🧪 solve test started: ${e.url}`);
     else if (e.phase === 'round') addLog(`🧪 round ${e.round}: ${e.kind} "${e.prompt}" answered in ${(e.ms / 1000).toFixed(1)} s: ${JSON.stringify(e.answer)}`);

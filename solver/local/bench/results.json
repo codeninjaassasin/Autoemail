@@ -1,0 +1,1379 @@
+[
+ {
+  "round": "20261127060226284708_0",
+  "arm": "siglip",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 53.87
+ },
+ {
+  "round": "20261127060226284708_0",
+  "arm": "dinov2",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 7.22
+ },
+ {
+  "round": "20261127060226284708_0",
+  "arm": "qwen-vl",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127061309309706_0",
+  "arm": "siglip",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   2
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061309309706_0",
+  "arm": "dinov2",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   2
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.3
+ },
+ {
+  "round": "20261127061309309706_0",
+  "arm": "qwen-vl",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   2
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127061622954513_0",
+  "arm": "siglip",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061622954513_0",
+  "arm": "dinov2",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.13
+ },
+ {
+  "round": "20261127061622954513_0",
+  "arm": "qwen-vl",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127061622954513_1",
+  "arm": "siglip",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061622954513_1",
+  "arm": "dinov2",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.14
+ },
+ {
+  "round": "20261127061622954513_1",
+  "arm": "qwen-vl",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127061815567570_1",
+  "arm": "siglip",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061815567570_1",
+  "arm": "dinov2",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.13
+ },
+ {
+  "round": "20261127061815567570_1",
+  "arm": "qwen-vl",
+  "category": "food",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127061012835157_0",
+  "arm": "siglip",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   1,
+   2,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061012835157_0",
+  "arm": "dinov2",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   1,
+   2,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.2
+ },
+ {
+  "round": "20261127061012835157_0",
+  "arm": "qwen-vl",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   1,
+   2,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127061012835157_0",
+  "arm": "blocks",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   1,
+   2,
+   5
+  ],
+  "pick": [
+   1,
+   2,
+   5
+  ],
+  "reason": "cube layouts ['', '##/#.', '##/#.', '##./###/..#', '###/###/.#.', '#./##/.#', '###/.#./.#.'] (nearest)",
+  "solved": true,
+  "hits": 3,
+  "wrong": 0,
+  "seconds": 1.42
+ },
+ {
+  "round": "20261127061853629816_0",
+  "arm": "siglip",
+  "category": "shapes",
+  "conf": "high",
+  "target": [
+   0,
+   2,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061853629816_0",
+  "arm": "dinov2",
+  "category": "shapes",
+  "conf": "high",
+  "target": [
+   0,
+   2,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.13
+ },
+ {
+  "round": "20261127061853629816_0",
+  "arm": "qwen-vl",
+  "category": "shapes",
+  "conf": "high",
+  "target": [
+   0,
+   2,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127061853629816_0",
+  "arm": "blocks",
+  "category": "shapes",
+  "conf": "high",
+  "target": [
+   0,
+   2,
+   3
+  ],
+  "pick": [
+   0,
+   2,
+   3
+  ],
+  "reason": "cube layouts ['##/#.', '#./##/##/.#', '###/#..', '###/#..', '###./###./.###', '#./#./.#'] (nearest)",
+  "solved": true,
+  "hits": 3,
+  "wrong": 0,
+  "seconds": 1.14
+ },
+ {
+  "round": "20261127094117945703_0",
+  "arm": "siglip",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   3,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127094117945703_0",
+  "arm": "dinov2",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   3,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.14
+ },
+ {
+  "round": "20261127094117945703_0",
+  "arm": "qwen-vl",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   3,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.03
+ },
+ {
+  "round": "20261127094117945703_0",
+  "arm": "blocks",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   3,
+   4,
+   5
+  ],
+  "pick": [
+   0,
+   4,
+   5
+  ],
+  "reason": "cube layouts ['###/##.', '###/###/##.', '###/###/##.', '###', '###/.##', '###/.##'] (nearest)",
+  "solved": false,
+  "hits": 2,
+  "wrong": 1,
+  "seconds": 1.28
+ },
+ {
+  "round": "20261127061129849052_0",
+  "arm": "siglip",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.1
+ },
+ {
+  "round": "20261127061129849052_0",
+  "arm": "dinov2",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.16
+ },
+ {
+  "round": "20261127061129849052_0",
+  "arm": "qwen-vl",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.06
+ },
+ {
+  "round": "20261127061129849052_0",
+  "arm": "blocks",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": [
+   2,
+   4,
+   5
+  ],
+  "reason": "cube layouts ['###/###', '##/#.', '###/##.', '###/.#./.##', '###/##.', '###/##.'] (exact)",
+  "solved": true,
+  "hits": 3,
+  "wrong": 0,
+  "seconds": 1.2
+ },
+ {
+  "round": "20261127064713751755_0",
+  "arm": "siglip",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.35
+ },
+ {
+  "round": "20261127064713751755_0",
+  "arm": "dinov2",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.14
+ },
+ {
+  "round": "20261127064713751755_0",
+  "arm": "qwen-vl",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127064713751755_0",
+  "arm": "blocks",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   2,
+   4,
+   5
+  ],
+  "pick": [
+   2,
+   4,
+   5
+  ],
+  "reason": "cube layouts ['', '##/##', '##/#.', '##./##./.##', '###/.#./.#.', '###/.#./.#.'] (nearest)",
+  "solved": true,
+  "hits": 3,
+  "wrong": 0,
+  "seconds": 1.05
+ },
+ {
+  "round": "20261127064713751755_1",
+  "arm": "siglip",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   0,
+   1,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.18
+ },
+ {
+  "round": "20261127064713751755_1",
+  "arm": "dinov2",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   0,
+   1,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.13
+ },
+ {
+  "round": "20261127064713751755_1",
+  "arm": "qwen-vl",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   0,
+   1,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127064713751755_1",
+  "arm": "blocks",
+  "category": "shapes",
+  "conf": "low",
+  "target": [
+   0,
+   1,
+   5
+  ],
+  "pick": [
+   0,
+   1,
+   5
+  ],
+  "reason": "cube layouts ['###/.##', '###/.##', '####/##../.#..', '#.##/###./.#..', '####/##../#...', '###/.##'] (exact)",
+  "solved": true,
+  "hits": 3,
+  "wrong": 0,
+  "seconds": 1.06
+ },
+ {
+  "round": "20261127061703024190_1",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127061703024190_1",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.49
+ },
+ {
+  "round": "20261127061703024190_1",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127064934425899_1",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127064934425899_1",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.15
+ },
+ {
+  "round": "20261127064934425899_1",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127065046196743_0",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127065046196743_0",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.2
+ },
+ {
+  "round": "20261127065046196743_0",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.03
+ },
+ {
+  "round": "20261127065046196743_1",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127065046196743_1",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.16
+ },
+ {
+  "round": "20261127065046196743_1",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127065212386578_0",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127065212386578_0",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.16
+ },
+ {
+  "round": "20261127065212386578_0",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127065212386578_1",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127065212386578_1",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.16
+ },
+ {
+  "round": "20261127065212386578_1",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127065306224849_0",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127065306224849_0",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.15
+ },
+ {
+  "round": "20261127065306224849_0",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   0
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.04
+ },
+ {
+  "round": "20261127065306224849_1",
+  "arm": "siglip",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127065306224849_1",
+  "arm": "dinov2",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.16
+ },
+ {
+  "round": "20261127065306224849_1",
+  "arm": "qwen-vl",
+  "category": "vehicle",
+  "conf": "high",
+  "target": [
+   1
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127093741938364_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   5,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127093741938364_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   5,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127093741938364_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   5,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127093829730571_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   3,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127093829730571_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   3,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127093829730571_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   3,
+   5
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.04
+ },
+ {
+  "round": "20261127094044552435_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   3,
+   7
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094044552435_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   3,
+   7
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127094044552435_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   3,
+   7
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127094414273133_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   0,
+   1,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094414273133_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   0,
+   1,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127094414273133_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   0,
+   1,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127094641558608_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   4,
+   5,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094641558608_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   4,
+   5,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.18
+ },
+ {
+  "round": "20261127094641558608_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   4,
+   5,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127094814714033_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094814714033_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.21
+ },
+ {
+  "round": "20261127094814714033_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.03
+ },
+ {
+  "round": "20261127093453267495_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   0,
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127093453267495_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   0,
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.21
+ },
+ {
+  "round": "20261127093453267495_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   0,
+   4
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127093752216053_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   2,
+   6
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127093752216053_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   2,
+   6
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.18
+ },
+ {
+  "round": "20261127093752216053_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   2,
+   6
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127094158694667_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   4,
+   6
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094158694667_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   4,
+   6
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.18
+ },
+ {
+  "round": "20261127094158694667_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   4,
+   6
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.02
+ },
+ {
+  "round": "20261127094228282361_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094228282361_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127094228282361_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   1,
+   3
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.01
+ },
+ {
+  "round": "20261127094445828265_0",
+  "arm": "siglip",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   2,
+   6,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.0
+ },
+ {
+  "round": "20261127094445828265_0",
+  "arm": "dinov2",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   2,
+   6,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.19
+ },
+ {
+  "round": "20261127094445828265_0",
+  "arm": "qwen-vl",
+  "category": "shoebox",
+  "conf": "high",
+  "target": [
+   2,
+   6,
+   8
+  ],
+  "pick": null,
+  "solved": false,
+  "error": "HTTPError: HTTP Error 501: Not Implemented",
+  "seconds": 0.03
+ }
+]

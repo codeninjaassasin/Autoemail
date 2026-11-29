@@ -35,10 +35,10 @@ const ROOT = path.join(__dirname, '..', '..');
 const PYTHON = path.join(ROOT, 'solver', '.venv', 'bin', 'python');
 const SCRIPT = path.join(ROOT, 'solver', 'hcaptcha_solve.py');
 const CACHE = path.join(ROOT, 'data', 'solver-cache');
-const DAILY_CAP = 30; // tests per 24 h; each test makes several Gemini calls
+const DAILY_CAP = Number(process.env.SOLVE_TEST_DAILY_CAP) || 30; // tests per 24 h; each Gemini test makes several Gemini calls
 const DAY_MS = 24 * 60 * 60 * 1000;
 const JOB_MS = 8 * 60 * 1000; // one test gives up after this
-const SOLVE_S = 150; // the solver's time limit once the challenge opens
+const SOLVE_S = process.env.HCC_ENGINE === 'local' ? 240 : 150; // the solver's time limit once the challenge opens (local models are slower)
 const WAIT_S = 200; // how long the solver waits for the challenge to open
 const RENDER_MS = 30000; // gate shown but hCaptcha never drew: reopen the reply
 const MAX_REOPENS = 3;
@@ -76,9 +76,12 @@ function usedToday() {
 
 // ---------- The Python solver ----------
 // Ready when the venv exists and a Gemini key is set.
+// HCC_ENGINE=local runs the eye + brain on this machine (solver/local) and
+// needs no Gemini key.
+const LOCAL = process.env.HCC_ENGINE === 'local';
 function solverState() {
   if (!fs.existsSync(PYTHON)) return { ready: false, error: 'Solver not installed: run npm run solver:install.' };
-  if (!process.env.GEMINI_API_KEY) return { ready: false, error: 'Add GEMINI_API_KEY to .env (free key from Google AI Studio), then restart.' };
+  if (!LOCAL && !process.env.GEMINI_API_KEY) return { ready: false, error: 'Add GEMINI_API_KEY to .env (free key from Google AI Studio), then restart.' };
   return { ready: true, error: '' };
 }
 
@@ -104,6 +107,7 @@ function startSolver(port, url) {
   if (process.env.HCC_MODEL) env.HCC_MODEL = process.env.HCC_MODEL;
   if (process.env.HCC_FAST_MODEL) env.HCC_FAST_MODEL = process.env.HCC_FAST_MODEL;
   if (process.env.HCC_THINKING) env.HCC_THINKING = process.env.HCC_THINKING;
+  for (const k of ['HCC_ENGINE', 'LOCAL_EYE', 'LLM_GATEWAY_URL', 'LLM_GATEWAY_URL_V6', 'LLM_GATEWAY_TOKEN', 'LLM_GATEWAY_MODEL']) if (process.env[k]) env[k] = process.env[k];
   const child = spawn(PYTHON, [SCRIPT, '--cdp', `http://127.0.0.1:${port}`, '--url', url, '--cache', CACHE, '--timeout', String(SOLVE_S), '--wait', String(WAIT_S)], { cwd: CACHE, env });
   job.child = child;
   let stdout = '';
@@ -190,6 +194,8 @@ async function run() {
     page.on('response', async (res) => {
       if (!/\/reply\//i.test(res.url())) return;
       const body = await res.text().catch(() => '');
+      // what Craigslist answered on each reply step, to see why a relay is missing
+      if (job) job.replyLog.push({ t: Math.round((Date.now() - job.startedAt) / 1000), step: res.url().split('/').pop().split('?')[0], status: res.status(), body: body.slice(0, 160) });
       if (/siteKey_hCaptcha/i.test(body)) {
         gated = true;
         gatedAt = Date.now();
@@ -224,10 +230,10 @@ async function run() {
       solved = r;
       after = Date.now();
     });
-    const ready = await Promise.race([solver.ready, sleep(60000).then(() => false)]);
+    const ready = await Promise.race([solver.ready, sleep(LOCAL ? 180000 : 60000).then(() => false)]); // local models take a while to load
     if (!ready) {
       const r = await Promise.race([solver.done, sleep(5000).then(() => null)]);
-      return finish('error', r ? `Solver failed to start: ${r.message || r.signal}` : 'Solver did not start within 60 s.');
+      return finish('error', r ? `Solver failed to start: ${r.message || r.signal}` : `Solver did not start within ${LOCAL ? 180 : 60} s.`);
     }
 
     await replyBtn.click({ timeout: 15000 }).catch(() => replyBtn.click({ force: true, timeout: 4000 }).catch(() => {}));
@@ -341,8 +347,13 @@ function finish(outcome, message) {
     message,
     rounds: job.rounds,
     solver: job.solver || null,
+    replyLog: job.replyLog.slice(-12),
   };
   state.recent = [entry, ...state.recent].slice(0, KEEP_RECENT);
+  if (job.solver) {
+    // review PNG (~/Desktop/Captchatest): rounds, answers, passed, relay
+    require('./captchaSolve').renderReport({ source: 'solve-test', url: job.url, proxy: '', signal: job.solver.signal, seconds: job.solver.seconds, relay: /Relay caught/.test(message), rounds: job.solver.rounds, steps: (job.replyLog || []).map((r) => `${r.t}s ${r.step} ${r.status}`).join(', ') });
+  }
   save();
   emit({ type: 'solve-test', phase: 'result', url: job.url, outcome, message, rounds: job.rounds.length });
 }
@@ -368,7 +379,7 @@ function start(url, onEvent) {
   if (usedToday() >= DAILY_CAP) return { error: `Test limit reached: ${DAILY_CAP} tests in the last 24 hours.`, status: 429 };
   state.uses.push(Date.now());
   save();
-  job = { url, startedAt: Date.now(), rounds: [], stopped: false, finishedAt: null, sawChallenge: false, child: null, solver: null };
+  job = { url, startedAt: Date.now(), replyLog: [], rounds: [], stopped: false, finishedAt: null, sawChallenge: false, child: null, solver: null };
   emit({ type: 'solve-test', phase: 'start', url });
   run();
   return { ok: true };

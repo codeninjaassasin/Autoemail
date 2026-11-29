@@ -9,6 +9,7 @@ const solver = require('./solver');
 const { fetchFreeProxies } = require('./proxySource');
 const { collectPosts, PER_AREA_CAP } = require('./collectPosts');
 const { workPost, NET_ERR } = require('./workPost');
+const captchaSolve = require('./captchaSolve');
 const { makeBroker } = require('./broker');
 const { refreshPool } = require('./proxyRefresh');
 
@@ -261,6 +262,7 @@ async function runWorker(ctx, myToken) {
         }
         try {
           context = await ctx.browser.newContext({ userAgent: UA, proxy: { server: proxy } });
+          context.hcaptchaVia = captchaSolve.enabled() ? await captchaSolve.routeCaptchaDirect(context) : null;
         } catch {
           proxy = null;
           continue;
@@ -288,9 +290,26 @@ async function runWorker(ctx, myToken) {
         if (proxy) (item.tried || (item.tried = new Set())).add(proxy);
 
         let workContext = context;
-        if (!ctx.useProxies) workContext = await ctx.browser.newContext({ userAgent: UA });
+        if (!ctx.useProxies) {
+          workContext = await ctx.browser.newContext({ userAgent: UA });
+          workContext.hcaptchaVia = captchaSolve.enabled() ? await captchaSolve.routeCaptchaDirect(workContext) : null;
+        }
 
-        const row = await workPost(workContext, item.url, { solver, replyWaitMs: ctx.replyWaitMs, pageTimeoutMs: ctx.pageTimeoutMs });
+        // A gated reply: solve the captcha on this tab and proxy (one solve
+        // at a time across the app; while one runs, the visit ends gated as before).
+        const onCaptcha = async (page, gate) => {
+          const s = await captchaSolve.solveOnPage(page, ctx.cdpPort, item.url, proxy || '', gate);
+          if (!s.started) return null;
+          emit({ type: 'captcha-solve', phase: 'start', url: item.url, proxy: proxy || 'no proxy' });
+          const r = await s.done;
+          emit({ type: 'captcha-solve', phase: 'result', url: item.url, proxy: proxy || 'no proxy', signal: r.signal, seconds: r.seconds, message: r.message || '' });
+          return { signal: r.signal, seconds: r.seconds, message: r.message || '', rounds: r.rounds || [] };
+        };
+        const row = await workPost(workContext, item.url, { solver, replyWaitMs: ctx.replyWaitMs, pageTimeoutMs: ctx.pageTimeoutMs, onCaptcha });
+        if (row.solver) {
+          const rec = captchaSolve.recordSolvedVisit({ source: 'scrape', url: item.url, proxy: proxy || '', row, via: workContext.hcaptchaVia });
+          emit({ type: 'captcha-solve', phase: 'after', url: item.url, proxy: proxy || 'no proxy', relay: rec.relay, message: rec.summary });
+        }
         row.area = item.area;
         row.category = item.category;
         state.processed++;
@@ -434,12 +453,15 @@ async function runForever(params, onEvent = () => {}) {
   try {
     emit({ type: 'preflight' });
     await preflightBrowser(headless);
-    browser = await launchBrowser({ headless });
+    // DevTools on localhost so the captcha solver can attach to a worker's tab.
+    const cdpPort = await captchaSolve.freePort();
+    browser = await launchBrowser({ headless, args: captchaSolve.cdpArgs(cdpPort) });
     activeBrowser = browser;
     emit({ type: 'run-started', areas, categories, concurrency, loop, useProxies, headless, maxProxiesPerPost, solver: state.solver });
 
     const queue = [];
     const ctx = {
+      cdpPort, // the browser's DevTools port, for the captcha solver
       queue, // posts already stored (relay re-visits)
       newQueue: [], // posts not stored yet — always served first
       inFlight: 0,
