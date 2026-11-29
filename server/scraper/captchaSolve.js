@@ -168,6 +168,7 @@ async function solveOnPage(page, cdpPort, url, proxy = '', gate = null, reply = 
   const ready = new Promise((r) => (onReady = r));
   child.stdout.on('data', (d) => {
     stdout += d;
+    if (/"event":\s*"puzzle"/.test(stdout)) slot.puzzle = true;
     if (/"event":\s*"ready"/.test(stdout)) {
       slot.phase = 'solving';
       onReady(true);
@@ -176,11 +177,20 @@ async function solveOnPage(page, cdpPort, url, proxy = '', gate = null, reply = 
   child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-4000)));
   const guard = setTimeout(() => child.kill('SIGKILL'), READY_MS + (90 + SOLVE_S + 60) * 1000);
   let windowOver = false;
+  let passedByItself = false;
   const windowCheck = setInterval(() => {
+    // Craigslist moved on before the solver saw any puzzle: its own invisible
+    // hCaptcha passed. The solver would wait about 70 s more for a puzzle that
+    // never comes, holding its slot and the relay (seen 2026-11-29: 62 relays).
+    if (!slot.puzzle && reply && reply.passed && reply.passed()) {
+      passedByItself = true;
+      child.kill('SIGKILL');
+      return;
+    }
     if (windowLeft() > 0) return;
     windowOver = true;
     child.kill('SIGKILL');
-  }, 2000);
+  }, 1000);
   const done = new Promise((resolve) => {
     child.on('close', (code) => {
       clearTimeout(guard);
@@ -192,7 +202,9 @@ async function solveOnPage(page, cdpPort, url, proxy = '', gate = null, reply = 
       try {
         res = JSON.parse(line);
       } catch {
-        res = windowOver
+        res = passedByItself
+          ? { signal: 'passed-by-itself', message: "Craigslist's own hCaptcha passed without a puzzle; solver stopped." }
+          : windowOver
           ? { signal: 'timeout', message: "Stopped: Craigslist's 5-minute reply window ran out, so a pass would be refused." }
           : { signal: 'error', message: `Solver exited (${code}) without a result. ${stderr.split('\n').filter(Boolean).slice(-2).join(' ')}`.trim() };
       }
@@ -352,10 +364,11 @@ const SOLVE_LOG = path.join(ROOT, 'data', 'solver-cache', 'local', 'proxy-solves
 // Totals over the logged solves (scrape and ▶ visits), for the dashboard:
 // attempts, hCaptcha passes, and passes that brought the relay back. Only
 // solves from the time in totals-since.json count ({"since": ISO time});
-// write a new time there and restart the server to start the counters over.
+// each scrape start writes a new time there (resetTotals), so the counters
+// start over with every run and survive a server restart within it.
 // The solve log itself is never trimmed.
 const SINCE_FILE = path.join(ROOT, 'data', 'solver-cache', 'local', 'totals-since.json');
-const countFrom = (() => {
+let countFrom = (() => {
   try {
     return JSON.parse(fs.readFileSync(SINCE_FILE, 'utf8')).since || null;
   } catch {
@@ -377,12 +390,24 @@ try {
 }
 function countSolve(rec) {
   if (countFrom && rec.at && Date.parse(rec.at) < Date.parse(countFrom)) return;
+  if (rec.signal === 'passed-by-itself') return; // no puzzle: not a solver attempt
   totals.solves++;
   if (rec.signal === 'success') {
     totals.passed++;
     if (rec.relay) totals.relays++;
   }
   if (!totals.since && rec.at) totals.since = rec.at;
+}
+
+function resetTotals() {
+  countFrom = new Date().toISOString();
+  Object.assign(totals, { solves: 0, passed: 0, relays: 0, since: countFrom });
+  try {
+    fs.mkdirSync(path.dirname(SINCE_FILE), { recursive: true });
+    fs.writeFileSync(SINCE_FILE, JSON.stringify({ since: countFrom }));
+  } catch {
+    /* the counters still start over until the next server restart */
+  }
 }
 
 function recordSolvedVisit({ source, url, proxy, row, via }) {
@@ -395,7 +420,7 @@ function recordSolvedVisit({ source, url, proxy, row, via }) {
   }
   countSolve(rec);
   const steps = rec.replyLog.map((r) => `${r.t}s ${r.step} ${r.status}`).join(', ');
-  renderReport({ source, url, proxy, signal: rec.signal, message: rec.message, seconds: rec.seconds, relay: rec.relay, rounds: row.solver.rounds, steps });
+  if (rec.signal !== 'passed-by-itself') renderReport({ source, url, proxy, signal: rec.signal, message: rec.message, seconds: rec.seconds, relay: rec.relay, rounds: row.solver.rounds, steps });
   rec.summary = `${rec.message ? `solver said: ${rec.message}; ` : ''}after the solve: ${rec.relay ? 'relay caught' : 'no relay'}; Craigslist reply steps: ${steps || 'none'}; hCaptcha loaded ${via ? `via proxy ${via.proxy}, direct ${via.direct}, pictures direct ${via.pictures}, failed ${via.failed}` : '-'}`;
   return rec;
 }
@@ -448,4 +473,4 @@ function isBusy() {
   return running.size > 0;
 }
 
-module.exports = { solveOnPage, available, enabled, isBusy, routeCaptchaDirect, snapshot, freePort, cdpArgs, recordSolvedVisit, renderReport };
+module.exports = { resetTotals, solveOnPage, available, enabled, isBusy, routeCaptchaDirect, snapshot, freePort, cdpArgs, recordSolvedVisit, renderReport };

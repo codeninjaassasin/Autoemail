@@ -284,7 +284,7 @@ async function solveHere(job, page, server, gate, reply) {
   job.solveKills.delete(s.kill);
   job.solves.push({ proxy: server, signal: res.signal, seconds: res.seconds });
   const passed = res.signal === 'success';
-  emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, signal: res.signal, seconds: res.seconds, message: passed ? `captcha solved in ${res.seconds} s, waiting for the relay` : `captcha not solved (${res.message || res.signal})` });
+  emit({ type: 'post-scrape', phase: 'captcha', url: job.url, proxy: server, signal: res.signal, seconds: res.seconds, message: passed ? `captcha solved in ${res.seconds} s, waiting for the relay` : res.signal === 'passed-by-itself' ? 'captcha passed by itself, waiting for the relay' : `captcha not solved (${res.message || res.signal})` });
   return { signal: res.signal, seconds: res.seconds, message: res.message || '', rounds: res.rounds || [] };
 }
 

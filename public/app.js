@@ -1163,7 +1163,7 @@ function renderSolverTotals(t) {
   const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '–');
   document.getElementById('t-hc-passed').textContent = `${t.passed} / ${t.solves} · ${pct(t.passed, t.solves)}`;
   document.getElementById('t-solved').textContent = `${t.relays} / ${t.passed} · ${pct(t.relays, t.passed)}`;
-  const since = t.since ? ` since ${new Date(t.since).toLocaleDateString()}` : '';
+  const since = t.since ? ` since this run started (${new Date(t.since).toLocaleString()})` : '';
   document.getElementById('stat-hc-passed').title = `Captcha solves that passed hCaptcha: ${t.passed} of ${t.solves} solves${since}.`;
   document.getElementById('stat-hc-relays').title = `Relays caught after the solver passed hCaptcha: ${t.relays} of ${t.passed} passes${since}.`;
 }

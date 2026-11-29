@@ -637,6 +637,7 @@ app.post('/api/scrape/start', (req, res) => {
   const params = paramsFrom({ ...req.query, ...(req.body || {}) });
   if (!params.areas.length) return res.status(400).json({ ok: false, error: 'Select at least one area.' });
   recentEvents.length = 0;
+  captchaSolve.resetTotals(); // the hCaptcha tiles count this run only
   // Fire-and-forget: the run outlives this request.
   scraper.runForever(params, broadcast).catch(() => {});
   res.json({ ok: true });

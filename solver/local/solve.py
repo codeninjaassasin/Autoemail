@@ -229,6 +229,7 @@ class RemoteSolver:
 
 
 def install(agent, solver: LocalSolver) -> None:
+    seen_puzzle: list[bool] = []
     from hcaptcha_challenger.models import (
         ChallengeRouterResult,
         ChallengeTypeEnum,
@@ -315,6 +316,11 @@ def install(agent, solver: LocalSolver) -> None:
         return ImageDragDropChallenge(challenge_prompt=prompt, paths=[SpatialPath(start_point=page(path[0]), end_point=page(path[1]))])
 
     async def generate_with_images(self, *, images, response_schema, user_prompt=None, description=None, **kw):
+        if not seen_puzzle:
+            # tells the Node server a puzzle is on screen: from now on a
+            # passed reply is this solver's pass, not Craigslist passing by itself
+            seen_puzzle.append(True)
+            print(json.dumps({"event": "puzzle"}), flush=True)
         prompt, rtype = payload()
         if not prompt:
             prompt = await dom_prompt()

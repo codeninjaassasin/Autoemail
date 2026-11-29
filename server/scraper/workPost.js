@@ -84,6 +84,10 @@ async function workPost(context, url, opts = {}) {
   // logged captcha steps none was accepted later than 299 s, and most later
   // ones were refused ("An error has occurred.").
   let initAt = 0;
+  // When Craigslist moved past the captcha (its popup step answered after the
+  // latest init). Its own invisible hCaptcha often passes by itself a few
+  // seconds after init, while a solve started for it is still waiting.
+  let popupAt = 0;
   let replyEmail = null;
   let siteKey = null;
   // The latest reply gate as Craigslist sent it (raw, never logged): the
@@ -126,6 +130,7 @@ async function workPost(context, url, opts = {}) {
       }
       row.replyLog.push(entry);
       if (entry.step === 'init' && res.status() === 200) initAt = Date.now();
+      if (entry.step === 'popup' && res.status() === 200 && entry.options) popupAt = Date.now();
       if (/siteKey_hCaptcha/i.test(body)) {
         replyGated = true;
         const m = body.match(/"siteKey_hCaptcha"\s*:\s*"([^"]+)"/i);
@@ -240,7 +245,7 @@ async function workPost(context, url, opts = {}) {
             // (opts.onCaptcha resolves when the solver is done, or null when no
             // solve could start). Then give Craigslist up to 90 s to show the options.
             solveTried = true;
-            const solved = await opts.onCaptcha(page, gate.nonce ? { ...gate } : null, { initAt: () => initAt }).catch(() => null);
+            const solved = await opts.onCaptcha(page, gate.nonce ? { ...gate } : null, { initAt: () => initAt, passed: () => popupAt > initAt }).catch(() => null);
             if (solved) {
               row.solver = solved;
               deadline = Date.now() + 90000; // Craigslist can be slow to show the options after a pass
