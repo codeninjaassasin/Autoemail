@@ -9,15 +9,16 @@ const proxies = require('../proxies');
 const { fetchFreeProxies } = require('./proxySource');
 
 const ARCHIVE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // archived pools older than this are deleted
+const ARCHIVES_KEPT = 3; // and only the newest few are kept
 
 // mode: 'keep-verified' (default), 'empty' (archive and start empty), 'add'.
 // Every refresh (button or automatic) also deletes archived pools
-// (data/proxies.<time>.json) older than a day.
+// (data/proxies.<time>.json) except the newest 3, and any older than a day.
 async function refreshPool(mode = 'keep-verified') {
   let pruned = null;
   if (mode === 'empty') proxies.rebuild();
   else if (mode === 'keep-verified') pruned = proxies.pruneUnverified();
-  const archives = proxies.removeOldArchives(ARCHIVE_MAX_AGE_MS);
+  const archives = proxies.removeOldArchives(ARCHIVE_MAX_AGE_MS, ARCHIVES_KEPT);
   const { proxies: found, perSource } = await fetchFreeProxies();
   const added = proxies.addProxies(found);
   await proxies.flush();

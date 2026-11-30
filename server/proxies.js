@@ -96,10 +96,12 @@ function pruneUnverified() {
 }
 
 // Delete archived pools (data/proxies.<stamp>.json, made by pruneUnverified and
-// rebuild) older than maxAgeMs. proxies.json itself is never touched. Returns
-// { removed, freedBytes }.
+// rebuild): every one past the newest `keep`, and any older than maxAgeMs.
+// The scrape refreshes the pool every 15 minutes, so an age limit alone kept
+// about 96 archives (~500 MB). proxies.json itself is never touched.
+// Returns { removed, freedBytes }.
 const ARCHIVE_RE = /^proxies\.\d{4}-\d{2}-\d{2}T[\d-]+Z\.json$/;
-function removeOldArchives(maxAgeMs = 24 * 60 * 60 * 1000) {
+function removeOldArchives(maxAgeMs = 24 * 60 * 60 * 1000, keep = 3) {
   let removed = 0;
   let freedBytes = 0;
   let names = [];
@@ -108,19 +110,20 @@ function removeOldArchives(maxAgeMs = 24 * 60 * 60 * 1000) {
   } catch {
     return { removed, freedBytes };
   }
+  names.sort().reverse(); // the timestamp in the name sorts newest first
   const cutoff = Date.now() - maxAgeMs;
-  for (const name of names) {
+  names.forEach((name, i) => {
     const file = path.join(DATA_DIR, name);
     try {
       const st = fs.statSync(file);
-      if (st.mtimeMs >= cutoff) continue;
+      if (i < keep && st.mtimeMs >= cutoff) return;
       fs.unlinkSync(file);
       removed++;
       freedBytes += st.size;
     } catch {
       /* best effort */
     }
-  }
+  });
   return { removed, freedBytes };
 }
 
