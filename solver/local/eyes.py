@@ -21,6 +21,9 @@ from sklearn.cluster import AgglomerativeClustering
 from challenge import Challenge
 
 DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
+# Half precision only on the Mac GPU: on a CPU float16 runs about 3x slower
+# than float32 (SigLIP on 9 tiles, measured 2026-11-30: 97 s against 32 s).
+DTYPE = torch.float16 if DEVICE == "mps" else torch.float32
 
 # Common things hCaptcha draws. The brain adds words for each prompt.
 VOCAB = sorted(set(
@@ -104,13 +107,13 @@ class SigLIPEye:
         from transformers import AutoModel, AutoProcessor
 
         self.proc = AutoProcessor.from_pretrained(model_id)
-        self.model = AutoModel.from_pretrained(model_id, dtype=torch.float16).to(DEVICE).eval()
+        self.model = AutoModel.from_pretrained(model_id, dtype=DTYPE).to(DEVICE).eval()
         self._text_cache: dict[str, np.ndarray] = {}
 
     @torch.no_grad()
     def embed(self, images: list[Image.Image]) -> np.ndarray:
         inp = self.proc(images=images, return_tensors="pt").to(DEVICE)
-        v = _vec(self.model.get_image_features(pixel_values=inp["pixel_values"].half()))
+        v = _vec(self.model.get_image_features(pixel_values=inp["pixel_values"].to(DTYPE)))
         return torch.nn.functional.normalize(v, dim=-1).float().cpu().numpy()
 
     @torch.no_grad()

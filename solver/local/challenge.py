@@ -7,7 +7,8 @@ canvas with objects pasted on a noisy collage (image_label_area_select).
 
 Neither eye can find objects by itself, so this module cuts them out with
 plain image processing:
-- grid: the nine tiles, from the light gaps between them;
+- grid: the nine tiles, from the light gaps between them (or, when the
+  photos are out of line, from the tiles the panel clearly separates);
 - canvas: the canvas rectangle, then objects as regions with much more
   fine detail than the blurred collage behind them;
 - example: the picture in the header, if there is one.
@@ -197,6 +198,94 @@ def tile_grid(rgb: np.ndarray, box: tuple[int, int, int, int]) -> list[tuple[int
     return tiles if len(tiles) >= 4 else []
 
 
+PANEL_GREY = np.array([215, 215, 215])
+
+
+def _clusters(values: list[float], tol: float) -> list[float]:
+    """Centres of 1-D clusters: values closer than tol join one cluster."""
+    out: list[list[float]] = []
+    for v in sorted(values):
+        if out and v - out[-1][-1] < tol:
+            out[-1].append(v)
+        else:
+            out.append([v])
+    return [float(np.mean(c)) for c in out]
+
+
+def _pitch(centres: list[float], size: float) -> float | None:
+    """Distance between neighbouring grid cells, from cluster centres."""
+    if len(centres) < 2:
+        return None
+    d = min(b - a for a, b in zip(centres, centres[1:]))
+    if d > 1.7 * size:  # two cells apart (the middle one was missed)
+        d /= 2
+    return d if size <= d < 1.4 * size else None
+
+
+def lattice_grid(rgb: np.ndarray, top: int) -> list[tuple[int, int, int, int]]:
+    """The nine tiles of a 3x3 photo grid on the light grey panel, or [].
+
+    tile_grid needs straight gaps across the whole grid; these photos are
+    often a little tilted or out of line, and tiles with light backgrounds
+    blend into the panel, so it misses grids it should find (and the detail
+    finder then cuts photos into pieces and drops smooth ones, like a
+    blurred leaf). Here the tiles the panel clearly separates give the cell
+    size and spacing, the grid is centred on the panel, and all nine cells
+    follow from that, including tiles that were not found on their own."""
+    body = rgb[top:].astype(int)
+    panel = np.abs(body - PANEL_GREY).sum(axis=2) < 20
+    rows = np.where(panel.mean(axis=1) > 0.15)[0]
+    cols = np.where(panel.mean(axis=0) > 0.15)[0]
+    if not len(rows) or not len(cols):
+        return []
+    px0, px1, py0, py1 = int(cols.min()), int(cols.max()) + 1, int(rows.min()), int(rows.max()) + 1
+    H, W = py1 - py0, px1 - px0
+    obj = cv2.morphologyEx((~panel[py0:py1, px0:px1]).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(obj, 8)
+    blobs = []
+    for x, y, w, h, a in st[1:]:
+        if a < 0.02 * H * W or w > 0.45 * W or h > 0.45 * H or not 0.7 < w / max(h, 1) < 1.4 or a < 0.6 * w * h:
+            continue
+        blobs.append((x, y, w, h))
+    if len(blobs) < 3:
+        return []
+    size = float(np.median([max(w, h) for _, _, w, h in blobs]))
+    blobs = [b for b in blobs if 0.8 * size < max(b[2], b[3]) < 1.2 * size]
+    if len(blobs) < 3:
+        return []
+    sw = float(np.median([w for _, _, w, _ in blobs]))
+    sh = float(np.median([h for _, _, _, h in blobs]))
+    xs = _clusters([x + w / 2 for x, _, w, _ in blobs], size / 2)
+    ys = _clusters([y + h / 2 for _, y, _, h in blobs], size / 2)
+    if len(xs) > 3 or len(ys) > 3:
+        return []
+    # spacing per axis (the gaps between rows are often narrower than
+    # between columns); an axis with one line found borrows the other's
+    px, py = _pitch(xs, sw), _pitch(ys, sh)
+    px, py = px or py, py or px
+    if px is None:
+        return []
+
+    # the grid sits in the middle of the panel; snap the found columns and
+    # rows onto the three slots around that centre
+    def centre(found: list[float], mid: float, p: float) -> float:
+        return float(np.mean([c - round((c - mid) / p) * p for c in found]))
+
+    cx, cy = centre(xs, W / 2, px), centre(ys, H / 2, py)
+    slack = 0.1 * size
+    tiles = []
+    for j in (-1, 0, 1):
+        for i in (-1, 0, 1):
+            x0, y0 = cx + i * px - sw / 2, cy + j * py - sh / 2
+            if x0 < -slack or y0 < -slack or x0 + sw > W + slack or y0 + sh > H + slack:
+                return []  # a 3x3 grid of that size does not fit: not a grid
+            t = (max(0, int(x0)), max(0, int(y0)), min(W, int(x0 + sw)), min(H, int(y0 + sh)))
+            if panel[py0 + t[1]: py0 + t[3], px0 + t[0]: px0 + t[2]].mean() > 0.5:
+                return []  # mostly bare panel where a tile should be
+            tiles.append((px0 + t[0], top + py0 + t[1], px0 + t[2], top + py0 + t[3]))
+    return tiles
+
+
 def canvas_objects(rgb: np.ndarray, top: int, min_area: int = 900) -> list[Obj]:
     """Objects on the canvas: regions far more detailed than the collage.
 
@@ -205,7 +294,7 @@ def canvas_objects(rgb: np.ndarray, top: int, min_area: int = 900) -> list[Obj]:
     box = canvas_box(rgb, top)
     if box is None:
         return []
-    tiles = tile_grid(rgb, box)
+    tiles = tile_grid(rgb, box) or lattice_grid(rgb, top)
     if tiles:  # whole photos in a grid: each tile is one object
         return [Obj(i, t, Image.fromarray(rgb[t[1]:t[3], t[0]:t[2]])) for i, t in enumerate(tiles)]
     x0, y0, x1, y1 = box
