@@ -350,10 +350,6 @@ function finish(outcome, message) {
     replyLog: job.replyLog.slice(-12),
   };
   state.recent = [entry, ...state.recent].slice(0, KEEP_RECENT);
-  if (job.solver) {
-    // review PNG (~/Desktop/Captchatest): rounds, answers, passed, relay
-    require('./captchaSolve').renderReport({ source: 'solve-test', url: job.url, proxy: '', signal: job.solver.signal, seconds: job.solver.seconds, relay: /Relay caught/.test(message), rounds: job.solver.rounds, steps: (job.replyLog || []).map((r) => `${r.t}s ${r.step} ${r.status}`).join(', ') });
-  }
   save();
   emit({ type: 'solve-test', phase: 'result', url: job.url, outcome, message, rounds: job.rounds.length });
 }

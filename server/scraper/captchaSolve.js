@@ -427,32 +427,8 @@ function recordSolvedVisit({ source, url, proxy, row, via }) {
   }
   countSolve(rec);
   const steps = rec.replyLog.map((r) => `${r.t}s ${r.step} ${r.status}`).join(', ');
-  if (rec.signal !== 'passed-by-itself') renderReport({ source, url, proxy, signal: rec.signal, message: rec.message, seconds: rec.seconds, relay: rec.relay, rounds: row.solver.rounds, steps });
   rec.summary = `${rec.message ? `solver said: ${rec.message}; ` : ''}after the solve: ${rec.relay ? 'relay caught' : 'no relay'}; Craigslist reply steps: ${steps || 'none'}; hCaptcha loaded ${via ? `via proxy ${via.proxy}, direct ${via.direct}, pictures direct ${via.pictures}, failed ${via.failed}` : '-'}`;
   return rec;
-}
-
-// Review image of a solve: every puzzle round with the solver's answer drawn
-// on it, and the result (passed true/false, relay caught or not). Written by
-// solver/local/report.py to CAPTCHA_REPORT_DIR (default ~/Desktop/Captchatest).
-// Fire and forget; returns a promise of the file path ('' on failure).
-const REPORT = path.join(ROOT, 'solver', 'local', 'report.py');
-function renderReport({ source, url, proxy, signal, message, seconds, relay, rounds, steps }) {
-  return new Promise((resolve) => {
-    if (!fs.existsSync(PYTHON) || !fs.existsSync(REPORT)) return resolve('');
-    const outDir = process.env.CAPTCHA_REPORT_DIR || path.join(process.env.HOME || '', 'Desktop', 'Captchatest');
-    const child = spawn(PYTHON, [REPORT], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME } });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err = (err + d).slice(-500)));
-    child.on('close', (code) => {
-      if (code !== 0) console.error('[captcha report]', err.trim().split('\n').pop());
-      resolve(code === 0 ? out.trim() : '');
-    });
-    child.on('error', () => resolve(''));
-    child.stdin.end(JSON.stringify({ out_dir: outDir, source, url, proxy, signal, message: message || '', seconds, relay: !!relay, rounds: rounds || [], steps: steps || '' }));
-  });
 }
 
 // For /api/status (the dashboard's top bar). `current` is the longest-running
@@ -480,4 +456,4 @@ function isBusy() {
   return running.size > 0;
 }
 
-module.exports = { resetTotals, solveOnPage, available, enabled, isBusy, routeCaptchaDirect, snapshot, freePort, cdpArgs, recordSolvedVisit, renderReport };
+module.exports = { resetTotals, solveOnPage, available, enabled, isBusy, routeCaptchaDirect, snapshot, freePort, cdpArgs, recordSolvedVisit };
