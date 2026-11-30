@@ -101,7 +101,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-focus); ou
 .live-endpoint .ep-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-rule-2); flex: none; }
 .live-endpoint.is-up .ep-dot { background: var(--color-ok); }
 .live-endpoint.is-down .ep-dot { background: var(--color-bad); }
-.live-endpoint.is-down { color: var(--color-bad); }
+.live-endpoint.is-down { color: var(--color-bad); font-weight: 500; }
 .live-item b { font-family: var(--font-outlier); font-weight: 500; color: var(--color-ink); font-variant-numeric: tabular-nums slashed-zero; }
 .signout { flex: none; }
 
@@ -483,12 +483,6 @@ a.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: non
 .tpl-first { font-size: var(--text-xs); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tpl-boxes { display: flex; flex-wrap: wrap; gap: var(--space-3xs); min-width: 0; }
 .tpl-box { font-family: var(--font-outlier); font-size: var(--text-xs); color: var(--color-ink-2); overflow-wrap: anywhere; }
-/* LLM gateway alert: small, one line of why. */
-.gwdialog { width: min(420px, calc(100% - 2 * var(--space-md))); padding: 0; border: var(--rule-hair) solid var(--color-bad); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); }
-.gwdialog::backdrop { background: color-mix(in oklab, var(--color-paper-3) 50%, transparent); }
-.gwdialog form { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-lg); }
-.gwdialog h2 { margin: 0; font-size: var(--text-md); color: var(--color-bad); }
-.gwdialog .dhint { margin: 0; overflow-wrap: anywhere; }
 
 /* Template dialog. */
 .tpldialog { width: min(720px, calc(100% - 2 * var(--space-md))); max-height: calc(100dvh - 2 * var(--space-md)); padding: 0; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); }
@@ -561,6 +555,7 @@ a.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: non
   .brand { min-height: 48px; }
   .livestrip { order: 2; }
   .live-item:nth-child(n + 5) { display: none; }
+  .livestrip .live-endpoint.is-down { display: inline-flex; }
   .tabs { order: 3; flex-basis: 100%; min-height: 44px; overflow-x: auto; border-top: var(--rule-hair) solid var(--color-rule); }
   .signout { order: 2; }
   .draftgrid { grid-template-columns: minmax(0, 1fr); }
@@ -619,6 +614,7 @@ a.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: non
 }
 @media (max-width: 560px) {
   .live-item { display: none; }
+  .livestrip .live-endpoint.is-down { display: inline-flex; }
   .param-grid { grid-template-columns: minmax(0, 1fr); }
   .toasts { left: var(--space-md); right: var(--space-md); bottom: var(--space-md); width: auto; max-width: none; }
 }

@@ -1177,6 +1177,7 @@ function renderEndpointDot(g) {
   if (!g) return;
   el.classList.toggle('is-up', g.up === true);
   el.classList.toggle('is-down', g.up === false);
+  document.getElementById('bar-endpoint-text').textContent = g.up === false ? "Check your endpoint: Qwen isn't working now" : 'Qwen endpoint';
   const at = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
   el.title =
     g.up === true
@@ -1184,24 +1185,6 @@ function renderEndpointDot(g) {
       : g.up === false
         ? `Check your endpoint: Qwen isn't working now (stopped answering ${at(g.downAt)}${g.why ? `: ${g.why.replace(/^RuntimeError: /, '').slice(0, 120)}` : ''}). The solver answers with SigLIP alone.`
         : 'Qwen endpoint: not checked yet.';
-}
-
-// "Check your endpoint" alert: once each time the solvers find the LLM
-// gateway (Qwen) down, not again until it has worked in between.
-let gwAlertedFor = null;
-function renderGatewayAlert(cs) {
-  const g = cs && cs.gateway;
-  const dlg = document.getElementById('gwDialog');
-  if (!g || !dlg) return;
-  const recovered = !gwAlertedFor || (g.upAt && g.upAt > gwAlertedFor); // worked since the last alert
-  if (g.up === false && g.downAt && recovered) {
-    gwAlertedFor = g.downAt;
-    const when = new Date(g.downAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    document.getElementById('gwDialogBody').textContent = `The LLM gateway stopped answering at ${when}${g.why ? ` (${g.why.replace(/^RuntimeError: /, '').slice(0, 140)})` : ''}. The captcha solver is answering with SigLIP alone until it replies again.`;
-    if (!dlg.open) dlg.showModal();
-  } else if (g.up && dlg.open) {
-    dlg.close();
-  }
 }
 
 function renderSolverBadge(cs, st) {
@@ -1251,7 +1234,6 @@ async function pollStatus() {
     applyPostScrapes(s.postScrapes);
     applySolveTest(s.solveTest);
     renderSolverBadge(s.captchaSolver, s.solveTest);
-    renderGatewayAlert(s.captchaSolver);
     // topbar live strip
     const strip = document.getElementById('livestrip');
     strip.classList.toggle('running', !!s.running);
