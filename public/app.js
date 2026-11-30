@@ -1368,7 +1368,7 @@ function saveFilters() {
 // The device that turns refresh on owns its scope; while it runs, that
 // device's filter changes (including the phone search) move the scope with it.
 function currentScope() {
-  return { filters: prefs.filters || {}, sentFilter: prefs.sentFilter || 'all', phone: phoneQuery || '' };
+  return { filters: prefs.filters || {}, sentFilter: prefs.sentFilter || 'all', phone: phoneQuery || '', title: titleQuery || '' };
 }
 let refreshOwner = null; // DEVICE_ID that owns the running refresh, from /api/status
 let lastRefreshScope = null; // server's scope while refresh runs
@@ -1506,6 +1506,21 @@ phoneFilterEl.addEventListener('input', () => {
   pushRefreshScope();
 });
 
+// Title search: every typed word must appear in the post title, any order,
+// any case. Not saved to prefs, like the phone lookup.
+const titleFilterEl = document.getElementById('titleFilter');
+let titleQuery = '';
+function matchesTitle(r) {
+  if (!titleQuery) return true;
+  const t = String(r.title || '').toLowerCase();
+  return titleQuery.split(/\s+/).every((w) => t.includes(w));
+}
+titleFilterEl.addEventListener('input', () => {
+  titleQuery = titleFilterEl.value.trim().toLowerCase();
+  renderRows();
+  pushRefreshScope();
+});
+
 // --- Rendering: batched, windowed, delegated ---------------------------------
 // renderRows() only schedules a paint (once per animation frame), so a burst
 // of events costs one paint. The filtered + sorted list is kept in memory and
@@ -1624,11 +1639,12 @@ function paintRows() {
       (!freshFilter || (!r.sent && !r.unscraped && (r.refreshStatus || 'unchecked') === freshFilter)) && // sent: no freshness
       matchesLocation(r) &&
       matchesPosted(r) &&
-      matchesPhone(r)
+      matchesPhone(r) &&
+      matchesTitle(r)
   );
   currentFiltered = filtered;
   // A filter change starts the window over at the top; a data change keeps it.
-  const filterKey = [filter, effCat, phoneOnly, freshFilter, stateFilter, cityFilter, phoneQuery, postedFrom, postedTo].join('|');
+  const filterKey = [filter, effCat, phoneOnly, freshFilter, stateFilter, cityFilter, phoneQuery, titleQuery, postedFrom, postedTo].join('|');
   if (filterKey !== lastFilterKey) {
     lastFilterKey = filterKey;
     renderLimit = PAGE_ROWS;
@@ -1657,7 +1673,7 @@ function paintRows() {
     empty.textContent = all.length
       ? phoneQuery
         ? 'No contacts match this phone number with the current filters. Set the other filters to All to search every record.'
-        : 'No contacts match these filters. Clear the posted date, category, state, city, freshness or Has phone filter to see all.'
+        : 'No contacts match these filters. Clear the title search, posted date, category, state, city, freshness or Has phone filter to see all.'
       : 'No posts yet. Pick areas and start a scrape — listed posts appear here, and their contacts fill in as they are scraped.';
   }
 }
