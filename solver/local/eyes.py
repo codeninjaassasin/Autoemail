@@ -24,6 +24,13 @@ DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
 # Half precision only on the Mac GPU: on a CPU float16 runs about 3x slower
 # than float32 (SigLIP on 9 tiles, measured 2026-11-30: 97 s against 32 s).
 DTYPE = torch.float16 if DEVICE == "mps" else torch.float32
+# SigLIP size: the large model on the Mac GPU; on a CPU the base model. On the
+# Linux server (8 CPUs shared with the scrape browsers) the large model took
+# 24-26 s for 10 tiles, leaving Qwen no time inside the 45 s round limit, so
+# picture puzzles fell back to the eye alone; the base model takes 1.4 s.
+# Its word labels match the large model's top word 66% of the time (top 3:
+# 84%), and most differences are near-synonyms (pickup truck / car).
+SIGLIP_MODEL = "google/siglip-so400m-patch14-384" if DEVICE == "mps" else "google/siglip-base-patch16-224"
 
 # Common things hCaptcha draws. The brain adds words for each prompt.
 VOCAB = sorted(set(
@@ -31,7 +38,7 @@ VOCAB = sorted(set(
 car|sports car|sedan|pickup truck|monster truck|bus|van|motorcycle|scooter|bicycle|tricycle|skateboard|boat|rowboat|canoe|sailboat|ship|airplane|helicopter|train|tractor|tank|rocket|wheelchair
 chair|office chair|armchair|sofa|bed|table|desk|lamp|bookshelf|wardrobe|cabinet|door|window|clock|mirror|refrigerator|microwave|oven|washing machine|dishwasher|toaster|kettle|blender|television|computer|laptop|keyboard|computer mouse|phone|smartphone|tablet|camera|headphones|earbuds|speaker|remote control
 watch|ring|necklace|sunglasses|hat|shoe|sneaker|boot|shirt|dress|jacket|backpack|handbag|suitcase|wallet|umbrella|key|book|pen|pencil|scissors|envelope|box|shoebox|ball|football|basketball|tennis ball|guitar|piano|violin|drum
-dog|cat|horse|cow|pig|sheep|goat|duck|bird|parrot|owl|eagle|shark|whale|dolphin|turtle|frog|snake|lizard|elephant|giraffe|lion|tiger|bear|monkey|rabbit|butterfly|bee|spider|tree|flower|cactus|mountain|house|building|bridge|tent
+dog|cat|horse|cow|pig|sheep|goat|duck|bird|parrot|owl|eagle|shark|whale|dolphin|turtle|frog|snake|lizard|elephant|giraffe|lion|tiger|bear|monkey|rabbit|butterfly|bee|spider|tree|leaf|flower|cactus|mountain|house|building|bridge|tent
 cube|toy blocks|puzzle piece|3d shape made of cubes""".split("\n") for w in line.split("|")]
 ))
 
@@ -103,7 +110,7 @@ class DinoEye:
 class SigLIPEye:
     name = "siglip"
 
-    def __init__(self, model_id: str = "google/siglip-so400m-patch14-384"):
+    def __init__(self, model_id: str = SIGLIP_MODEL):
         from transformers import AutoModel, AutoProcessor
 
         self.proc = AutoProcessor.from_pretrained(model_id)
