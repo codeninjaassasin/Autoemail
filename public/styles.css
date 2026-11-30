@@ -220,6 +220,7 @@ label.p.chk span { font-size: var(--text-sm); color: var(--color-ink-2); }
 .locfilter select { width: auto; min-width: 150px; cursor: pointer; }
 .locfilter.city input { width: 180px; }
 .locfilter.phone input { width: 150px; }
+.locfilter.titlesearch input { width: 200px; }
 .chkfilter {
   display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--control-h); padding: 0 var(--space-sm);
   border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-2);
@@ -572,7 +573,7 @@ a.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: non
   .run-sentence { white-space: normal; }
   .tracer.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tracer.compact .stat-lead, .tracer.compact .tracer-toggle { grid-column: 1 / -1; }
-  .locfilter.city input, .locfilter.phone input { width: 140px; }
+  .locfilter.city input, .locfilter.phone input, .locfilter.titlesearch input { width: 140px; }
   .locfilter select { min-width: 0; }
 }
 /* Phone ledger: each row restacks as a block, the post title leading and its actions beside it. */

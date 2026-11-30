@@ -71,7 +71,7 @@ function comesBefore(a, b) {
 
 // Only the contacts the results list shows on the device that turned refresh
 // on: its filters (Has phone, category, state, city, freshness, sent/unsent,
-// phone search). That device updates the scope live as it changes them.
+// phone and title search). That device updates the scope live as it changes them.
 let scope = { prefs: {}, owner: null };
 function setScope(prefs, owner, { force = false } = {}) {
   if (!force && scope.owner && owner !== scope.owner) return false;
@@ -84,6 +84,7 @@ function sanitizeScope(p) {
   return {
     sentFilter: ['all', 'scraped', 'sent', 'unsent'].includes(p.sentFilter) ? p.sentFilter : 'all',
     phone: String(p.phone || '').replace(/\D/g, '').slice(0, 15),
+    title: String(p.title || '').slice(0, 200),
     filters: {
       state: String(f.state || ''),
       city: String(f.city || '').slice(0, 100),
