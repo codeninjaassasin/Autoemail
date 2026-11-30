@@ -507,7 +507,7 @@ def main():
         res = {"signal": "error", "message": f"{type(err).__name__}: {err}"[:500]}
     res["seconds"] = round(time.time() - t0, 1)
     res["gemini"] = CALLS
-    # each round's screenshot, objects and answer, for the review PNG (solver/local/report.py)
+    # each round's screenshot, objects and answer, for the solve log
     res["rounds"] = [{k: r[k] for k in ("image", "prompt", "objects", "pick", "reason", "seconds", "path") if k in r} for r in (LOCAL.rounds if LOCAL else [])]
     out(**res)
 

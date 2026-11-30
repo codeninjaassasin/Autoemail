@@ -2313,7 +2313,7 @@ document.getElementById('refreshProxies').addEventListener('click', async (e) =>
     if (r.ok) {
       const p = r.pruned ? `Kept ${r.pruned.kept} verified, removed ${r.pruned.removed} unverified.\n` : '';
       const a = r.archives && r.archives.removed
-        ? `Deleted ${r.archives.removed} archived pool file(s) older than 1 day (${Math.round(r.archives.freedBytes / 1048576)} MB).\n`
+        ? `Deleted ${r.archives.removed} old archived pool file(s) (${Math.round(r.archives.freedBytes / 1048576)} MB).\n`
         : '';
       alert(`${p}${a}Gathered ${r.found} proxies, ${r.added} new.\nStored ${r.stats.stored}. New proxies are verified by use while scraping.`);
     }
@@ -2393,7 +2393,7 @@ function handleEvent(e) {
   } else if (e.type === 'proxies-fetched') {
     addLog(`proxies fetched: ${e.count} (stored ${e.stats.stored})`);
   } else if (e.type === 'proxies-auto-refresh') {
-    addLog(`↻ proxy pool auto-refreshed (${e.reason}): kept ${e.kept} verified, removed ${e.removed} unverified, gathered ${e.found}${e.archivesRemoved ? `; deleted ${e.archivesRemoved} archived pool file(s) older than 1 day (${e.archiveMbFreed} MB)` : ''}`);
+    addLog(`↻ proxy pool auto-refreshed (${e.reason}): kept ${e.kept} verified, removed ${e.removed} unverified, gathered ${e.found}${e.archivesRemoved ? `; deleted ${e.archivesRemoved} old archived pool file(s) (${e.archiveMbFreed} MB)` : ''}`);
   } else if (e.type === 'parked') {
     addLog(`parked (tried ${e.tried} proxies): ${e.url}`);
   } else if (e.type === 'cycle-done') {
