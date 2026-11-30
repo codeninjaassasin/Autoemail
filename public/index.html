@@ -35,7 +35,7 @@
           <span class="live-item"><b id="bar-workers">0/0</b> workers</span>
           <span class="live-item"><b id="bar-queue">0</b> queued</span>
           <span class="live-item"><b id="bar-stored">0</b> stored</span>
-          <span class="live-item live-endpoint" id="bar-endpoint" title="LLM endpoint (Qwen): not checked yet"><span class="ep-dot" aria-hidden="true"></span>Qwen endpoint</span>
+          <span class="live-item live-endpoint" id="bar-endpoint" title="LLM endpoint (Qwen): not checked yet"><span class="ep-dot" aria-hidden="true"></span><span id="bar-endpoint-text">Qwen endpoint</span></span>
           <span class="live-item"><b id="bar-ram">…</b> rss</span>
         </div>
         <label class="alerttoggle" data-admin-only title="Desktop notifications in this browser: a new draft to send, and replies. Keep this page open in a tab.">
@@ -351,13 +351,6 @@
       </main>
     </div>
 
-    <dialog id="gwDialog" class="gwdialog" aria-labelledby="gwDialogTitle">
-      <form method="dialog">
-        <h2 id="gwDialogTitle">Check your endpoint: Qwen isn't working now</h2>
-        <p class="dhint" id="gwDialogBody">The captcha solver is answering with SigLIP alone until the LLM gateway replies again.</p>
-        <div class="dactions"><span class="dgap"></span><button class="btn btn--primary" type="submit">OK</button></div>
-      </form>
-    </dialog>
     <dialog id="tplDialog" class="tpldialog" aria-labelledby="tplDialogTitle">
       <form id="tplForm" method="dialog" novalidate>
         <h2 id="tplDialogTitle">New template</h2>
