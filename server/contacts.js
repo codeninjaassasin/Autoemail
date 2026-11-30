@@ -311,14 +311,23 @@ function setManual(url, { relay, phone }, post = {}) {
   return { row };
 }
 
-// Remove rows that share a phone with an earlier row (keeps the first). Returns
-// how many were removed.
+// Remove contacts that share a phone with another contact. Returns how many
+// were removed.
+// A contact marked sent is immutable: it is never removed or changed here,
+// even when two sent contacts share a phone. An unsent contact whose phone is
+// already on a sent contact is removed. Among unsent contacts only, the first
+// one stored (the oldest) is kept and the later ones are removed.
 function dedupeByPhone() {
   const rows = load();
   const seen = new Set();
+  for (const r of rows) if (r.sent) for (const ph of r.phones || []) seen.add(ph);
   const kept = [];
   let removed = 0;
   for (const r of rows) {
+    if (r.sent) {
+      kept.push(r);
+      continue;
+    }
     const phones = r.phones || [];
     if (phones.length && phones.some((ph) => seen.has(ph))) {
       removed++;
@@ -427,13 +436,15 @@ function remove(id) {
 }
 
 // Delete every contact whose category is not in `keep`. Returns removed count.
+// A contact marked sent is immutable: it is kept whatever its category.
 function keepOnlyCategories(keep) {
   const rows = load();
   const allowed = new Set(keep);
-  const kept = rows.filter((r) => allowed.has(r.category));
+  const stays = (r) => r.sent || allowed.has(r.category);
+  const kept = rows.filter(stays);
   const removed = rows.length - kept.length;
   if (removed) {
-    for (const r of rows) if (!allowed.has(r.category)) bury(r);
+    for (const r of rows) if (!stays(r)) bury(r);
     cache = kept;
     reindex();
     save();
