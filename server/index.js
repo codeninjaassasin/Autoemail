@@ -489,7 +489,8 @@ app.post('/api/contacts/backfill-posted', (req, res) => {
   });
 });
 
-// Keep only the given categories (?keep=rrr,ggg); delete everything else.
+// Keep only the given categories (?keep=rrr,ggg); delete everything else
+// except contacts marked sent, which are never deleted.
 app.post('/api/contacts/prune', (req, res) => {
   const keep = String(req.query.keep || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!keep.length) return res.status(400).json({ ok: false, error: 'Pass ?keep=<category codes>' });

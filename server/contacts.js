@@ -436,13 +436,15 @@ function remove(id) {
 }
 
 // Delete every contact whose category is not in `keep`. Returns removed count.
+// A contact marked sent is immutable: it is kept whatever its category.
 function keepOnlyCategories(keep) {
   const rows = load();
   const allowed = new Set(keep);
-  const kept = rows.filter((r) => allowed.has(r.category));
+  const stays = (r) => r.sent || allowed.has(r.category);
+  const kept = rows.filter(stays);
   const removed = rows.length - kept.length;
   if (removed) {
-    for (const r of rows) if (!allowed.has(r.category)) bury(r);
+    for (const r of rows) if (!stays(r)) bury(r);
     cache = kept;
     reindex();
     save();
