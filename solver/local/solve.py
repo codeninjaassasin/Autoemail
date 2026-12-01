@@ -64,6 +64,13 @@ class LocalSolver:
         # the eye-server answers several solves at once; the models run one at a time
         self.gpu = threading.Lock()
         self.log_lock = threading.Lock()
+        # grid tiles Qwen has judged, per prompt (memory.py); SigLIP vectors only
+        self.memory = None
+        if eye == "siglip":
+            import memory
+
+            self.memory = memory.GridMemory(log_dir or HERE / "bench", self.eye.model_id)
+        self._learning = threading.Lock()
 
     def warm(self) -> None:
         """Check the gateway in the background (never blocks startup: a stuck
@@ -88,11 +95,11 @@ class LocalSolver:
         # startup check counts against it too (it used to be waited for first,
         # for up to 45 s more: grid rounds ran 60-90 s)
         deadline = time.time() + ROUND_S
-        brain.wait_probe(10)
         left = lambda: deadline - time.time()  # noqa: E731
         extra = []
         if self.eye_name == "siglip":
             if ch.prompt not in self.words and left() > MIN_CALL_S:
+                brain.wait_probe(10)
                 try:
                     self.words[ch.prompt] = brain.words_for(ch.prompt, timeout=left())[0]
                     self.words_file.parent.mkdir(parents=True, exist_ok=True)
@@ -102,6 +109,16 @@ class LocalSolver:
             extra = self.words.get(ch.prompt, [])
         with self.gpu:
             rep = self.eye.look(ch, extra)
+        # Grid puzzles repeat: answer from the tiles Qwen judged before
+        # (memory.py) when they cover this round, without a 20-45 s Qwen call.
+        emb = rep.raw.get("emb")
+        mem = self.memory if ch.kind == "grid" and emb is not None and len(emb) == n else None
+        guess = mem.guess(ch.prompt, emb) if mem else None
+        if guess and guess.usable:
+            if guess.unsure:
+                self._learn_later(ch, rep, emb)
+            return guess.pick, f"grid memory ({guess.why})"
+        brain.wait_probe(10)
         # The gateway cuts a call off at about 120 s, and Qwen sometimes thinks
         # that long on a confusing report. Try the full report, then a short
         # one, then answer without the brain.
@@ -114,12 +131,36 @@ class LocalSolver:
                 break
             try:
                 pick, reason, _ = brain.decide(ch.prompt, ch.kind, n, text, timeout=left())
+                if mem and pick:
+                    mem.learn(ch.prompt, emb, pick)
                 return pick, (reason if label == "full report" else f"(retry with {label}) {reason}")
             except Exception as err:
                 errors.append(f"{label}: {type(err).__name__}: {str(err)[:160]}")
+        if guess and guess.pick:
+            return guess.pick, f"grid memory, brain failed ({guess.why}); brain failed: {' | '.join(errors)}"
         with self.gpu:
             pick, why = self.fallback(ch, rep)
         return pick, f"fallback without the brain ({why}); brain failed: {' | '.join(errors)}"
+
+    def _learn_later(self, ch: C.Challenge, rep, emb) -> None:
+        """Ask Qwen about a round already answered from memory, on a
+        background thread, and store its answer: the memory keeps learning
+        without holding up the puzzle. One at a time, so a busy gateway is
+        not flooded; skipped while one is running."""
+        if not self._learning.acquire(blocking=False):
+            return
+
+        def run():
+            try:
+                pick, _, _ = brain.decide(ch.prompt, ch.kind, len(ch.objects), rep.text, timeout=brain.CALL_TIMEOUT)
+                if pick:
+                    self.memory.learn(ch.prompt, emb, pick)
+            except Exception:
+                pass
+            finally:
+                self._learning.release()
+
+        threading.Thread(target=run, daemon=True).start()
 
     def fallback(self, ch: C.Challenge, rep) -> tuple[list[int], str]:
         """An answer from the eye alone, for when the brain cannot answer.
