@@ -184,9 +184,10 @@ class LocalSolver:
         except Exception as err:  # never crash the browser loop
             ans = drag.DragAnswer(None, None, f"error: {type(err).__name__}: {err}"[:200])
         boxes = [list(map(int, b)) for b in ans.pieces] + ([list(map(int, ans.empty))] if ans.empty else [])
-        path = [list(map(int, ans.start)), list(map(int, ans.end))] if ans.start and ans.end else None
+        paths = [[list(map(int, a)), list(map(int, b))] for a, b in ans.moves]
         rec = {"image": str(image_path), "prompt": C.clean_prompt(prompt), "request_type": request_type, "kind": "drag",
-               "objects": boxes, "pick": [ans.pick] if ans.pick is not None else [], "reason": ans.reason, "path": path,
+               "objects": boxes, "pick": [ans.pick] if ans.pick is not None else [], "reason": ans.reason,
+               "path": paths[0] if paths else None, "paths": paths,
                "eye": "dinov2", "seconds": round(time.time() - t, 1)}
         if self.log_dir:
             self.log_dir.mkdir(parents=True, exist_ok=True)
@@ -285,10 +286,10 @@ def install(agent, solver: LocalSolver) -> None:
             except Exception:
                 return
 
-    async def drag_answer(shot: Path, prompt: str):
-        """Drag the piece that fits the pattern onto the empty cell. The pieces
-        can arrive late through a slow proxy: re-screenshot for up to 20 s
-        while nothing usable is found."""
+    async def drag_paths(shot: Path, prompt: str):
+        """The drag(s) for a drag puzzle, as page coordinates. The pieces can
+        arrive late through a slow proxy: re-screenshot for up to 20 s while
+        nothing usable is found."""
         import asyncio
 
         from hcaptcha_challenger.models import PointCoordinate, SpatialPath
@@ -296,8 +297,9 @@ def install(agent, solver: LocalSolver) -> None:
         until = time.time() + 20
         while True:
             ch, _ = solver.solve(shot, prompt, "image_drag_drop")
-            path = solver.rounds[-1].get("path") if solver.rounds else None
-            if path or time.time() > until:
+            rec = solver.rounds[-1] if solver.rounds else {}
+            paths = rec.get("paths") or ([rec["path"]] if rec.get("path") else [])
+            if paths or time.time() > until:
                 break
             await asyncio.sleep(2)
             frame = await agent.robotic_arm.get_challenge_frame_locator()
@@ -309,11 +311,23 @@ def install(agent, solver: LocalSolver) -> None:
                 break
         frame = await agent.robotic_arm.get_challenge_frame_locator()
         bbox = await frame.locator("//div[@class='challenge-view']").bounding_box() if frame else None
-        if not path or not bbox:
-            return ImageDragDropChallenge(challenge_prompt=prompt, paths=[])
+        if not paths or not bbox:
+            return []
         sx, sy = bbox["width"] / ch.view.width, bbox["height"] / ch.view.height
         page = lambda p: PointCoordinate(x=int(bbox["x"] + p[0] * sx), y=int(bbox["y"] + p[1] * sy))  # noqa: E731
-        return ImageDragDropChallenge(challenge_prompt=prompt, paths=[SpatialPath(start_point=page(path[0]), end_point=page(path[1]))])
+        return [SpatialPath(start_point=page(a), end_point=page(b)) for a, b in paths]
+
+    async def drag_answer(shot: Path, prompt: str):
+        return ImageDragDropChallenge(challenge_prompt=prompt, paths=await drag_paths(shot, prompt))
+
+    def shows_drag(shot: Path) -> bool:
+        """The screenshot has draggable pieces ("Move" labels)."""
+        import drag
+
+        try:
+            return drag.is_drag_puzzle(Image.open(shot))
+        except Exception:
+            return False
 
     async def generate_with_images(self, *, images, response_schema, user_prompt=None, description=None, **kw):
         if not seen_puzzle:
@@ -325,14 +339,23 @@ def install(agent, solver: LocalSolver) -> None:
         if not prompt:
             prompt = await dom_prompt()
         if response_schema is ChallengeRouterResult:
-            # the payload's type, or the prompt when the agent has no payload
-            # (seen 2026-11-29: drag puzzles were answered as click puzzles)
-            drag = "drag" in rtype or (not rtype and prompt.lower().lstrip().startswith("drag"))
+            # What the screenshot shows decides: draggable pieces carry a "Move"
+            # label. The payload's type and the prompt can belong to the
+            # previous challenge (seen 2026-12-01: drag puzzles with prompts like
+            # "Place the correct animal icon ..." were answered as click puzzles,
+            # and a click puzzle under an old "Drag ..." prompt as a drag).
+            drag = shows_drag(Path(images[0])) or "drag" in rtype
             kind = ChallengeTypeEnum.IMAGE_DRAG_SINGLE if drag else ChallengeTypeEnum.IMAGE_LABEL_MULTI_SELECT
             return ChallengeRouterResult(challenge_prompt=prompt, challenge_type=kind)
         shot = Path(images[0])
         if response_schema is ImageDragDropChallenge:
             return await drag_answer(shot, prompt)
+        if response_schema is ImageAreaSelectChallenge and shows_drag(shot):
+            # a drag puzzle handed over as a click puzzle (the payload said
+            # area select): make the drag here and click nothing
+            for path in await drag_paths(shot, prompt):
+                await agent.robotic_arm._perform_drag_drop(path)
+            return ImageAreaSelectChallenge(challenge_prompt=prompt, points=[])
         await wait_for_objects(shot, prompt, "image_label_binary" if response_schema is ImageBinaryChallenge else "image_label_area_select")
         if response_schema is ImageBinaryChallenge:
             ch, pick = solver.solve(shot, prompt, "image_label_binary")
