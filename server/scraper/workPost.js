@@ -58,7 +58,10 @@ async function showContactInfo(page, row, passed) {
   if (!passed) return;
   const links = page.locator('#postingbody a.show-contact');
   if (!(await links.count().catch(() => 0))) return;
-  await links.first().click({ timeout: 5000 }).catch(() => {});
+  // The open reply panel lies over the ad text, so a pointer click lands on
+  // the panel (seen on the server 2026-12-01: two posts with the link, no
+  // body step). Fire the link's own click handler instead.
+  await links.first().evaluate((a) => a.click()).catch(() => {});
   await page.waitForResponse((r) => /\/reply\/.*\/body(\?|$)/i.test(r.url()), { timeout: 12000 }).catch(() => {});
   await page.waitForFunction(() => !document.querySelector('#postingbody a.show-contact'), null, { timeout: 5000 }).catch(() => {});
   const text = await page.locator('#postingbody').first().innerText().catch(() => '');
