@@ -16,3 +16,6 @@ _*.js
 # Hallmark design runs: screenshots hold live contact data
 .hallmark/
 __pycache__/
+
+# grid memory written by bench runs (solver/local/memory.py)
+/solver/local/bench/grid-memory-*.jsonl

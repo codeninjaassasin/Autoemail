@@ -113,6 +113,7 @@ class SigLIPEye:
     def __init__(self, model_id: str = SIGLIP_MODEL):
         from transformers import AutoModel, AutoProcessor
 
+        self.model_id = model_id
         self.proc = AutoProcessor.from_pretrained(model_id)
         self.model = AutoModel.from_pretrained(model_id, dtype=DTYPE).to(DEVICE).eval()
         self._text_cache: dict[str, np.ndarray] = {}
