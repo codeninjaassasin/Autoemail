@@ -569,6 +569,7 @@ app.get('/api/db-format', (req, res) => {
         title: 'string',
         emails: 'string[]',
         phones: 'string[]',
+        contactName: 'string | absent (the name the poster gave, from the reply panel)',
         relay: 'string | null (…@job.craigslist.org)',
         captchaBlocked: 'boolean',
         note: 'string',

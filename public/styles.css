@@ -264,6 +264,8 @@ label.p.chk span { font-size: var(--text-sm); color: var(--color-ink-2); }
 .resultsplit:not(.trace-hidden) .title-clamp { max-width: 220px; }
 a.title-clamp { color: var(--color-ink); text-decoration: none; }
 a.title-clamp:hover { color: var(--color-accent); text-decoration: underline; }
+.contact-name { display: block; font-size: var(--text-xs); color: var(--color-muted); }
+.contact-name::before { content: "contact: "; }
 .note-clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 150px; font-size: var(--text-xs); color: var(--color-muted); }
 .sent-cb { width: 16px; height: 16px; cursor: pointer; }
 
