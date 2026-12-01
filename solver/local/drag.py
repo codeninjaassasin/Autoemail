@@ -147,7 +147,11 @@ def _line_cells(empty, pitch: int, axis: int, lo: int, hi: int) -> list[tuple[in
 
 
 def solve(img: Image.Image, dino) -> DragAnswer:
-    """The drag(s) for a drag puzzle: by piece copies first, else by DINOv2."""
+    """The drag(s) for a drag puzzle: a numbered line segment (segment.py)
+    first, then by piece copies, else by DINOv2."""
+    seg = _solve_segment(img)
+    if seg.moves:
+        return seg
     ans = solve_by_copies(img)
     if ans.moves:
         return ans
@@ -156,6 +160,21 @@ def solve(img: Image.Image, dino) -> DragAnswer:
         old.moves = [(old.start, old.end)]
     old.reason = f"{old.reason} (copies: {ans.reason})"
     return old
+
+
+def _solve_segment(img: Image.Image) -> DragAnswer:
+    """"Drag the segment on the right to complete the line" (segment.py)."""
+    import segment
+
+    rgb = np.asarray(img.convert("RGB"))
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    cards = [c for c in (_card(gray, lb) for lb in move_labels(gray)) if c]
+    if not cards:
+        return DragAnswer(None, None, "segment: no piece card")
+    start, end, why = segment.solve(img, cards, C._header_bottom(rgb))
+    if not (start and end):
+        return DragAnswer(None, None, why)
+    return DragAnswer(start, end, why, moves=[(start, end)], pieces=cards)
 
 
 def _solve_by_dino(img: Image.Image, dino) -> DragAnswer:
