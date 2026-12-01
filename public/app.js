@@ -1602,7 +1602,7 @@ function rowHtml(r) {
       <td>${sentCell}</td>
       <td><span class="loc-name">${esc(loc.name)}</span><span class="loc-sub">${esc(r.area || '')} / ${esc(r.category || '')}</span></td>
       <td>${fmtPosted(r.postedAt)}</td>
-      <td>${post}</td>
+      <td>${post}${r.contactName ? `<span class="contact-name" title="Contact name the poster gave">${esc(r.contactName)}</span>` : ''}</td>
       <td>${relay}${draftChip(r)}</td>
       <td>${checked}</td>
       <td>${phones}</td>

@@ -316,6 +316,7 @@ async function run() {
       category: post.category || '',
       emails: [caught],
       phones: row.phones || [],
+      contactName: row.contactName || '',
       relay: caught,
       captchaBlocked: false,
       note: '',

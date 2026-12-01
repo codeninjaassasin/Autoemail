@@ -11,9 +11,15 @@ function stripHashes(s) {
   return String(s || '').replace(/[0-9a-f]{16,}/gi, ' ').replace(/[A-Za-z0-9_-]{40,}/g, ' ');
 }
 
+// The poster's contact name as Craigslist gives it ("Ken"), or '' when unusable.
+function cleanName(s) {
+  const name = String(s || '').replace(/^\s*contact name:\s*/i, '').replace(/\s+/g, ' ').trim();
+  return name.length <= 80 ? name : '';
+}
+
 // Reads contact out of the opened reply panel: mailto/tel links the panel
-// reveals plus any email/phone in its text. Captures the relay email when the
-// gate is open on this exit.
+// reveals plus any email/phone in its text, and the contact name it shows.
+// Captures the relay email when the gate is open on this exit.
 async function readReplyPanel(page, row) {
   const mailtos = await page
     .locator('a[href^="mailto:"]')
@@ -36,6 +42,31 @@ async function readReplyPanel(page, row) {
     row.relay = relayFrom(row.emails) || row.relay || em[0];
   }
   if (ph.length) row.phones = [...new Set([...row.phones, ...ph])];
+  if (!row.contactName) {
+    const shown = await page.locator('.reply-contact-name').first().innerText({ timeout: 500 }).catch(() => '');
+    const name = cleanName(shown);
+    if (name) row.contactName = name;
+  }
+}
+
+// "show contact info": Craigslist hides phones and emails written in the ad
+// text behind this link. Clicking it posts to the reply service's "body" step
+// with the reply's nonce, and the page swaps in the full ad text. The nonce
+// only exists once the reply gate passed (`passed`); clicking before that
+// would start a second captcha, so the link is left alone then.
+async function showContactInfo(page, row, passed) {
+  if (!passed) return;
+  const links = page.locator('#postingbody a.show-contact');
+  if (!(await links.count().catch(() => 0))) return;
+  await links.first().click({ timeout: 5000 }).catch(() => {});
+  await page.waitForResponse((r) => /\/reply\/.*\/body(\?|$)/i.test(r.url()), { timeout: 12000 }).catch(() => {});
+  await page.waitForFunction(() => !document.querySelector('#postingbody a.show-contact'), null, { timeout: 5000 }).catch(() => {});
+  const text = await page.locator('#postingbody').first().innerText().catch(() => '');
+  if (!text || /show contact info/i.test(text)) return; // not revealed
+  const em = emailsFrom(text);
+  const ph = phonesFrom(text);
+  if (em.length) row.emails = [...new Set([...row.emails, ...em])];
+  if (ph.length) row.phones = [...new Set([...row.phones, ...ph])];
 }
 
 // Fetches a listing in a browser context (which carries the worker's proxy),
@@ -49,6 +80,7 @@ async function readReplyPanel(page, row) {
 //   row.note           block / network error marker
 //   row.solver         { signal, seconds } when opts.onCaptcha ran a captcha solve
 //   row.replyLog       Craigslist's answer to each reply step, with seconds since the visit began
+//   row.contactName    the poster's contact name, when Craigslist gives one (popup step)
 async function workPost(context, url, opts = {}) {
   const solver = opts.solver;
   const replyWaitMs = Math.max(4000, Math.min(Number(opts.replyWaitMs) || 25000, 120000));
@@ -120,7 +152,12 @@ async function workPost(context, url, opts = {}) {
       // a lost relay after a passed captcha can be traced.
       const entry = { t: Math.round((Date.now() - t0) / 1000), step: u.split('?')[0].split('/').pop(), status: res.status(), body: body.replace(/[0-9a-f]{20,}|[A-Za-z0-9_-]{40,}/g, '…').slice(0, 140) };
       try {
-        const options = JSON.parse(body).options;
+        const parsed = JSON.parse(body);
+        // The popup step names the poster when they gave a contact name
+        // (about 3 posts in 10). It comes with the reply options, so it is
+        // known even when the relay is not caught on this visit.
+        if (parsed && typeof parsed.contactName === 'string' && cleanName(parsed.contactName)) row.contactName = cleanName(parsed.contactName);
+        const options = parsed && parsed.options;
         if (options && typeof options === 'object') {
           entry.options = options; // the body above is cut short, often before the options
           if (entry.step === 'popup' && Object.keys(options).length && !Object.values(options).some(Boolean)) repliesOff = true;
@@ -266,6 +303,7 @@ async function workPost(context, url, opts = {}) {
         }
         await page.waitForTimeout(700);
       }
+      await showContactInfo(page, row, initAt > 0 && popupAt > initAt);
     } else {
       row.noReply = true; // the post has no reply button (no relay to catch)
     }
