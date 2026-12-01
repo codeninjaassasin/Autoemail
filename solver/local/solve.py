@@ -83,10 +83,12 @@ class LocalSolver:
         if self.eye is None:
             pick, reason, _ = brain.look_and_decide(ch.prompt, ch.kind, n, C.draw(ch))
             return pick, reason
-        brain.wait_probe(min(60, ROUND_S))
         # every brain call in this round shares one time limit, so a busy
-        # gateway cannot hold the puzzle open until hCaptcha expires it
+        # gateway cannot hold the puzzle open until hCaptcha expires it. The
+        # startup check counts against it too (it used to be waited for first,
+        # for up to 45 s more: grid rounds ran 60-90 s)
         deadline = time.time() + ROUND_S
+        brain.wait_probe(10)
         left = lambda: deadline - time.time()  # noqa: E731
         extra = []
         if self.eye_name == "siglip":
@@ -114,7 +116,7 @@ class LocalSolver:
                 pick, reason, _ = brain.decide(ch.prompt, ch.kind, n, text, timeout=left())
                 return pick, (reason if label == "full report" else f"(retry with {label}) {reason}")
             except Exception as err:
-                errors.append(f"{label}: {type(err).__name__}: {str(err)[:80]}")
+                errors.append(f"{label}: {type(err).__name__}: {str(err)[:160]}")
         with self.gpu:
             pick, why = self.fallback(ch, rep)
         return pick, f"fallback without the brain ({why}); brain failed: {' | '.join(errors)}"

@@ -51,7 +51,8 @@ instruction. Rules:
 - grid puzzles ("Select every item ...", "Tap everything ..."): pick every object that fits,
   usually 2 to 4 of the 9.
 - otherwise pick every object that fits the instruction, at least one.
-- Treat odd spellings in the instruction as normal words."""
+- Treat odd spellings in the instruction as normal words.
+- Keep the reason short: one sentence, under 20 words."""
 
 
 # Gateway health, shared by every solver process (each solve is a new one).
@@ -63,9 +64,18 @@ instruction. Rules:
 # waited on the gateway). One slow reply is not an outage: on 2026-11-29 every
 # failure was a busy gateway answering after 90 s, and skipping it for 5 min
 # after each one turned 157 slow calls into 3,500 unasked ones.
+#
+# On 2026-11-30/12-01 (server, 2 solver slots) the gateway was "unreachable"
+# in 703 rounds. About half were calls cut by the round's 45 s limit: the
+# IPv4 address timed out, then the IPv6 one was refused, and the refusal was
+# reported, so a busy gateway counted as down. The rest failed within 1-2 s;
+# one short retry rides out such blips. Three failures in a row (not two)
+# mark it down, for 30 s (not 60), so a blip shared by two solves does not
+# switch the brain off for everyone.
 STATE = Path(__file__).resolve().parents[2] / "data" / "solver-cache" / "local" / "gateway-state.json"
-DOWN_S = 60
-DOWN_AFTER = 2
+DOWN_S = 30
+DOWN_AFTER = 3
+RETRY_WAIT_S = 2  # pause before retrying a call that failed fast
 CALL_TIMEOUT = 90  # a healthy call takes 20-50 s; the gateway cuts calls at about 120 s
 
 
@@ -138,8 +148,17 @@ def _chat(messages: list[dict], schema: dict, timeout: float = CALL_TIMEOUT) -> 
     why = down_reason()
     if why:
         raise GatewayDown(why)
+    t = time.time()
     try:
-        out = _chat_once(messages, schema, timeout)
+        try:
+            out = _chat_once(messages, schema, timeout)
+        except Exception as err:
+            # failed at once (connection refused or reset): retry once after a short pause
+            spent = time.time() - t
+            if _is_timeout(err) or isinstance(err, urllib.error.HTTPError) or spent > 5 or timeout - spent < RETRY_WAIT_S + 10:
+                raise
+            time.sleep(RETRY_WAIT_S)
+            out = _chat_once(messages, schema, timeout - (time.time() - t))
     except Exception as err:
         # a call cut short by the round's own time limit says nothing about the gateway
         if not (timeout < CALL_TIMEOUT and _is_timeout(err)):
@@ -171,7 +190,7 @@ def _chat_once(messages: list[dict], schema: dict, timeout: float) -> tuple[dict
     if TOKEN:
         headers["authorization"] = f"Bearer {TOKEN}"
     t = time.time()
-    last: Exception | None = None
+    errors: list[str] = []
     for url in URLS:  # IPv4 address first, then the IPv6 one
         try:
             try:
@@ -188,8 +207,12 @@ def _chat_once(messages: list[dict], schema: dict, timeout: float) -> tuple[dict
         except urllib.error.HTTPError:
             raise  # the gateway answered: an error here is not a network problem
         except (urllib.error.URLError, OSError) as err:
-            last = err
-    raise RuntimeError(f"LLM gateway unreachable at {', '.join(URLS)}: {last}")
+            if _is_timeout(err):
+                # the gateway took the call but is slow; the time is used up,
+                # so trying the other address would only hide the real cause
+                raise TimeoutError(f"LLM gateway timed out after {time.time() - t:.0f} s at {url}") from err
+            errors.append(f"{url}: {getattr(err, 'reason', err)}")
+    raise RuntimeError(f"LLM gateway unreachable: {'; '.join(errors)}")
 
 
 def _post_with_curl(url: str, body: bytes, headers: dict, timeout: float) -> dict:
