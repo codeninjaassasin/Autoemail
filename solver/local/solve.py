@@ -272,7 +272,10 @@ class RemoteSolver:
         return types.SimpleNamespace(kind=out["kind"], objects=objects, view=view), out["pick"]
 
 
-def install(agent, solver: LocalSolver) -> None:
+def install(agent, solver: LocalSolver, note=None) -> None:
+    """`note(event, **facts)` records what happened in the browser (drags and
+    whether they moved a piece) for the solve log."""
+    note = note or (lambda event, **facts: None)
     seen_puzzle: list[bool] = []
     from hcaptcha_challenger.models import (
         ChallengeRouterResult,
@@ -353,15 +356,83 @@ def install(agent, solver: LocalSolver) -> None:
             except Exception:
                 break
         frame = await agent.robotic_arm.get_challenge_frame_locator()
-        bbox = await frame.locator("//div[@class='challenge-view']").bounding_box() if frame else None
+        bbox = None
+        if frame:
+            view = frame.locator("//div[@class='challenge-view']")
+            try:
+                # mouse events outside the viewport reach nothing: a drag that
+                # starts or ends there moves no piece
+                await view.scroll_into_view_if_needed(timeout=2000)
+            except Exception:
+                pass
+            bbox = await view.bounding_box()
         if not paths or not bbox:
             return []
+        dragged.update(segment=str(rec.get("reason", "")).startswith("segment"), image=Path(str(rec.get("image", ""))).name)
         sx, sy = bbox["width"] / ch.view.width, bbox["height"] / ch.view.height
         page = lambda p: PointCoordinate(x=int(bbox["x"] + p[0] * sx), y=int(bbox["y"] + p[1] * sy))  # noqa: E731
         return [SpatialPath(start_point=page(a), end_point=page(b)) for a, b in paths]
 
     async def drag_answer(shot: Path, prompt: str):
         return ImageDragDropChallenge(challenge_prompt=prompt, paths=await drag_paths(shot, prompt))
+
+    dragged: dict = {}  # the round whose paths are being dragged
+
+    async def view_state(frame):
+        """("Move" label boxes, submit button text) of the challenge view now."""
+        import io
+
+        import cv2
+        import drag
+
+        labels, button = None, ""
+        try:
+            png = await frame.locator("//div[@class='challenge-view']").screenshot(type="png", timeout=3000)
+            gray = cv2.cvtColor(np.asarray(Image.open(io.BytesIO(png)).convert("RGB")), cv2.COLOR_RGB2GRAY)
+            labels = drag.move_labels(gray)
+        except Exception:
+            pass
+        try:
+            button = (await frame.locator(".button-submit").first.inner_text(timeout=1000)).strip()
+        except Exception:
+            pass
+        return labels, button
+
+    def moved(before, after) -> bool | None:
+        """Did a piece leave its place? Each piece card carries a "Move" label
+        that travels with it; None when there was no label to follow."""
+        if not before or after is None:
+            return None
+        return any(all(abs(a[0] - b[0]) > 4 or abs(a[1] - b[1]) > 4 for a in after) for b in before)
+
+    inner_drag = agent.robotic_arm._perform_drag_drop
+
+    async def checked_drag(path, *a, **kw):
+        """hcaptcha-challenger's drag, then a look at the puzzle: when the piece
+        stayed on its card the drag missed it, so the submit button still reads
+        "Skip" and hCaptcha only deals a new puzzle (seen 2026-12-01: segment
+        solves that sent no answer at all). A missed segment drag is made once
+        more, slower."""
+        import asyncio
+
+        frame = await agent.robotic_arm.get_challenge_frame_locator()
+        before = (await view_state(frame))[0] if frame else None
+        await inner_drag(path, *a, **kw)
+        if frame is None:
+            return
+        await asyncio.sleep(0.4)
+        after, button = await view_state(frame)
+        ok = moved(before, after)
+        vp = agent.page.viewport_size or {}
+        where = {"from": [path.start_point.x, path.start_point.y], "to": [path.end_point.x, path.end_point.y], "viewport": [vp.get("width"), vp.get("height")]}
+        note("drag", image=dragged.get("image", ""), moved=ok, button=button, **where)
+        if ok is False and dragged.get("segment"):
+            await inner_drag(path, steps=40, delay_ms=25)
+            await asyncio.sleep(0.4)
+            after, button = await view_state(frame)
+            note("drag again", image=dragged.get("image", ""), moved=moved(before, after), button=button)
+
+    agent.robotic_arm._perform_drag_drop = checked_drag
 
     def shows_drag(shot: Path) -> bool:
         """The screenshot has draggable pieces ("Move" labels)."""

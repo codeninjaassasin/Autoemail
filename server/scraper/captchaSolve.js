@@ -419,6 +419,10 @@ function resetTotals() {
 
 function recordSolvedVisit({ source, url, proxy, row, via }) {
   const rec = { at: new Date().toISOString(), source, url, proxy, signal: row.solver.signal, message: row.solver.message || '', seconds: row.solver.seconds, relay: !!row.relay, note: row.note || '', hcaptchaVia: via || null, replyLog: (row.replyLog || []).slice(-12) };
+  // the solver's own account: puzzles dealt, answers checked (with hCaptcha's
+  // verdict), drags and whether they moved a piece; and the rounds it answered
+  if (Array.isArray(row.solver.trace)) rec.trace = row.solver.trace.slice(0, 60);
+  if (Array.isArray(row.solver.rounds)) rec.rounds = row.solver.rounds.slice(0, 20).map((r) => `${path.basename(String(r.image || ''))} | ${String(r.reason || '').slice(0, 80)}`);
   try {
     fs.mkdirSync(path.dirname(SOLVE_LOG), { recursive: true });
     fs.appendFileSync(SOLVE_LOG, JSON.stringify(rec) + '\n');

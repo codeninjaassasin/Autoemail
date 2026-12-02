@@ -38,7 +38,11 @@ import numpy as np
 from PIL import Image
 
 WIDTH = 16  # stroke width in screenshot pixels
-MAX_COST = 60  # a worse fit is not used
+# A worse fit is not used. Passed answers (2026-12-01, 30 rounds) cost 9 to
+# 44; at 60 three right answers (cost 61 to 68) were refused, and a refused
+# round is a skipped puzzle after 20 s of retries.
+MAX_COST = 80
+CARD_PAD = 3  # pixels around the piece's card left out of the board
 
 _DIGITS = None
 
@@ -171,10 +175,15 @@ def solve(img: Image.Image, cards: list[tuple[int, int, int, int]], top: int):
         return None, None, f"segment: markers {k - 1} and {k + 1} not both found ({sorted(board)})"
     blue = _blue(rgb)
     hue = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)[..., 0].astype(float)
-    # the piece: blue pixels joined to its marker
-    R = 75
-    x0, y0 = max(0, pm["x"] - R), max(0, pm["y"] - R)
-    sub = blue[y0:pm["y"] + R, x0:pm["x"] + R].copy()
+    # the piece: blue pixels on its card joined to its marker. The card is
+    # usually top right, but it can sit over the board (seen 2026-12-01), so
+    # only the card itself is cut out of the board: a fixed square around the
+    # piece also cut away the stroke ends next to it.
+    h, w = blue.shape
+    card = next(c for c in cards if c[0] - 5 <= pm["x"] <= c[2] + 5 and c[1] - 5 <= pm["y"] <= c[3] + 5)
+    x0, y0 = max(0, min(card[0] - CARD_PAD, pm["x"] - 12)), max(0, min(card[1] - CARD_PAD, pm["y"] - 12))
+    x1, y1 = min(w, max(card[2] + CARD_PAD, pm["x"] + 13)), min(h, max(card[3] + CARD_PAD, pm["y"] + 13))
+    sub = blue[y0:y1, x0:x1].copy()
     cv2.circle(sub, (pm["x"] - x0, pm["y"] - y0), 11, 1, -1)
     _, lab = cv2.connectedComponents(sub)
     piece = lab == lab[pm["y"] - y0, pm["x"] - x0]
@@ -184,7 +193,7 @@ def solve(img: Image.Image, cards: list[tuple[int, int, int, int]], top: int):
     piece_hue = float(np.median(hue[py + y0, px + x0]))
     tips = [(tip + [x0, y0], u) for tip, u, _ in _ends(piece)]
     board_blue = blue.copy()
-    board_blue[y0:pm["y"] + R, x0:pm["x"] + R] = 0
+    board_blue[y0:y1, x0:x1] = 0
     gap = [_stroke_end(board_blue, hue, c, piece_hue) for c in (before, after)]
     best = None
     for (ea, ua), (eb, ub) in ((tips[0], tips[1]), (tips[1], tips[0])):
@@ -207,9 +216,9 @@ def solve(img: Image.Image, cards: list[tuple[int, int, int, int]], top: int):
     cost, t, n = best
     if cost > MAX_COST:
         return None, None, f"segment: no good fit (cost {cost:.0f})"
-    # grab the piece on one of its own pixels near its middle
-    cx, cy = px.mean(), py.mean()
-    i = int(np.argmin((px - cx) ** 2 + (py - cy) ** 2))
-    start = (int(px[i] + x0), int(py[i] + y0))
+    # grab the piece by its marker: always on the piece (the pixel nearest
+    # the piece's centroid often lay on the inner edge of the curve or on
+    # the card around it)
+    start = (int(pm["x"]), int(pm["y"]))
     end = (int(round(start[0] + t[0])), int(round(start[1] + t[1])))
     return start, end, f"segment {k}: joins {k - 1} and {k + 1} ({n} stroke ends, fit cost {cost:.0f})"
