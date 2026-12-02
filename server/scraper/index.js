@@ -304,7 +304,7 @@ async function runWorker(ctx, myToken) {
           emit({ type: 'captcha-solve', phase: 'start', url: item.url, proxy: proxy || 'no proxy' });
           const r = await s.done;
           emit({ type: 'captcha-solve', phase: 'result', url: item.url, proxy: proxy || 'no proxy', signal: r.signal, seconds: r.seconds, message: r.message || '' });
-          return { signal: r.signal, seconds: r.seconds, message: r.message || '', rounds: r.rounds || [] };
+          return { signal: r.signal, seconds: r.seconds, message: r.message || '', rounds: r.rounds || [], trace: r.trace || [] };
         };
         const row = await workPost(workContext, item.url, { solver, replyWaitMs: ctx.replyWaitMs, pageTimeoutMs: ctx.pageTimeoutMs, onCaptcha });
         if (row.solver) {
