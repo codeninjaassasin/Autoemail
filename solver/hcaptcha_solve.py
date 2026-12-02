@@ -261,9 +261,9 @@ async def solve(args) -> dict:
                         until = max(until, time.time() + 45)
             await asyncio.sleep(0.7)
         else:
-            note = f" hcaptcha.execute(): {executed}." if executed else ""
-            note += f" Own widget: {own}." if own else ""
-            return {"signal": "no-challenge", "message": f"No hCaptcha challenge opened.{note}"}
+            extra = f" hcaptcha.execute(): {executed}." if executed else ""
+            extra += f" Own widget: {own}." if own else ""
+            return {"signal": "no-challenge", "message": f"No hCaptcha challenge opened.{extra}"}
 
         if own == "drawn" and (await own_state(page)).get("state") == "token":
             return await finish_own_flow(page, gate, {"signal": "success", "message": "passed without a puzzle"})
