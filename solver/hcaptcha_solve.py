@@ -113,6 +113,33 @@ def patient_frame_lookup(wait_s: float = 6.0) -> None:
 
 CALLS = []  # one entry per Gemini answer: seconds taken, ok or error
 LOCAL = None  # the LocalSolver when --engine local (its rounds go into the result line)
+TRACE = []  # what happened, in order: new puzzles, answers sent and hCaptcha's verdicts, drags
+T0 = time.time()
+
+
+def note(event: str, **facts) -> None:
+    if len(TRACE) < 60:
+        TRACE.append({"t": round(time.time() - T0, 1), "e": event, **facts})
+
+
+def watch_verdicts(page) -> None:
+    """Note each puzzle hCaptcha deals (getcaptcha) and each answer sent with
+    its verdict (checkcaptcha). A solve that ends with puzzles but no answer
+    sent never submitted one (a drag that moved nothing leaves "Skip")."""
+
+    async def on_response(response):
+        url = response.url
+        if "/getcaptcha/" in url:
+            note("puzzle dealt", status=response.status)
+        elif "/checkcaptcha/" in url:
+            verdict = None
+            try:
+                verdict = bool((await response.json()).get("pass"))
+            except Exception:
+                pass
+            note("answer checked", status=response.status, passed=verdict)
+
+    page.on("response", on_response)
 
 
 def count_calls() -> None:
@@ -196,10 +223,11 @@ async def solve(args) -> dict:
             return {"signal": "no-page", "message": "The post's tab was not found over CDP."}
 
         agent = AgentV(page=page, agent_config=config)
+        watch_verdicts(page)
         if local is not None:
             from solve import install
 
-            install(agent, local)
+            install(agent, local, note=note)
         out(event="ready")
 
         # Wait for the challenge to open (invisible mode) or a checkbox to show.
@@ -507,6 +535,7 @@ def main():
         res = {"signal": "error", "message": f"{type(err).__name__}: {err}"[:500]}
     res["seconds"] = round(time.time() - t0, 1)
     res["gemini"] = CALLS
+    res["trace"] = TRACE
     # each round's screenshot, objects and answer, for the solve log
     res["rounds"] = [{k: r[k] for k in ("image", "prompt", "objects", "pick", "reason", "seconds", "path") if k in r} for r in (LOCAL.rounds if LOCAL else [])]
     out(**res)
