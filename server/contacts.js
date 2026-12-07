@@ -172,9 +172,12 @@ function bury(row) {
 }
 
 // A scraped row is keyed by its listing url; re-scraping updates in place and
-// preserves the manual `sent` flag. A row marked sent is never updated. A NEW row sharing a phone with an existing
-// contact is treated as a duplicate and skipped (same advertiser reposting
-// across areas/categories).
+// preserves the manual `sent` flag. A row marked sent is never updated.
+// Phone duplicates (same advertiser reposting across areas/categories):
+// - a phone already on a sent contact: the scraped post is not kept (a new
+//   one is skipped, an existing unsent one is removed);
+// - a phone on other unsent contacts: the newest one is kept, as in
+//   dedupeByPhone (latest scrapedAt), and the older ones are removed.
 // Visit details that do not belong in the contact list: the reply-step log
 // and the solver's rounds (screenshots, picks) stay in the solver's own logs.
 // A relay caught right after a passed captcha solve is marked
@@ -207,6 +210,22 @@ function countSolved() {
   return n;
 }
 
+// True when one of `phones` is on a contact marked sent (other than `self`).
+function phoneOnSent(phones, self) {
+  if (!phones || !phones.length) return false;
+  const want = new Set(phones);
+  return load().some((r) => r !== self && r.sent && (r.phones || []).some((ph) => want.has(ph)));
+}
+
+// Unsent contacts other than `self` that share one of `phones`.
+function unsentWithPhone(phones, self) {
+  if (!phones || !phones.length) return [];
+  const want = new Set(phones);
+  return load().filter((r) => r !== self && !r.sent && (r.phones || []).some((ph) => want.has(ph)));
+}
+
+const scrapedTime = (r) => Date.parse(r.scrapedAt) || 0;
+
 function upsert(row, source = 'scrape') {
   row = compactVisit(row);
   const rows = load();
@@ -215,6 +234,13 @@ function upsert(row, source = 'scrape') {
   if (idx >= 0) {
     // A contact marked sent is final: no relay update, no freshness stamp.
     if (rows[idx].sent) return rows[idx];
+    // The visit found a phone that's already on a sent contact: the same
+    // advertiser was already reached, so this post isn't kept. A placeholder
+    // (not scraped yet) stays as it was; a scraped row is removed.
+    if (phoneOnSent(row.phones, rows[idx])) {
+      if (!rows[idx].unscraped) remove(rows[idx].id);
+      return null;
+    }
     // Only non-empty incoming values overwrite: a re-scrape that came back
     // gated (relay null) or without a date must not wipe what was caught before.
     const patch = {};
@@ -223,6 +249,13 @@ function upsert(row, source = 'scrape') {
       patch[k] = v;
     }
     const prev = rows[idx];
+    // A phone also on other unsent contacts: keep the newest of them.
+    const others = unsentWithPhone(row.phones, prev);
+    if (others.some((r) => scrapedTime(r) > scrapedTime(prev))) {
+      if (!prev.unscraped) remove(prev.id);
+      return null;
+    }
+    for (const r of others) remove(r.id);
     const merged = { ...prev, ...patch, id: prev.id, sent: prev.sent };
     delete merged.unscraped; // kept for a post marked sent/red before it was scraped
     // Phones and emails accumulate; a replaced relay leaves the email list.
@@ -237,18 +270,15 @@ function upsert(row, source = 'scrape') {
       (e) => !newRelay || e !== prev.relay || e === newRelay
     );
     if (newRelay) stampRelay(merged, prev.relay, newRelay, source);
-    rows[idx] = merged;
+    rows[rows.indexOf(prev)] = merged; // removals above may have shifted it
     byUrl.set(merged.url, merged);
     byId.set(merged.id, merged);
     touch(merged);
     save();
     return merged;
   }
-  if (row.phones && row.phones.length) {
-    const taken = new Set();
-    for (const r of rows) for (const ph of r.phones || []) taken.add(ph);
-    if (row.phones.some((ph) => taken.has(ph))) return null; // duplicate phone
-  }
+  if (phoneOnSent(row.phones, null)) return null; // already reached through a sent contact
+  for (const r of unsentWithPhone(row.phones, null)) remove(r.id); // older copies of this one
   const added = { id: crypto.randomUUID(), sent: false, scrapedAt: new Date().toISOString(), ...row };
   if (isRelay(row.relay)) stampRelay(added, null, row.relay, source);
   rows.push(added);
@@ -315,30 +345,31 @@ function setManual(url, { relay, phone }, post = {}) {
 // were removed.
 // A contact marked sent is immutable: it is never removed or changed here,
 // even when two sent contacts share a phone. An unsent contact whose phone is
-// already on a sent contact is removed. Among unsent contacts only, the first
-// one stored (the oldest) is kept and the later ones are removed.
+// already on a sent contact is removed. Among unsent contacts only, the newest
+// one (latest scrapedAt; on a tie, the one stored later) is kept and the older
+// ones are removed.
 function dedupeByPhone() {
   const rows = load();
   const seen = new Set();
   for (const r of rows) if (r.sent) for (const ph of r.phones || []) seen.add(ph);
-  const kept = [];
-  let removed = 0;
-  for (const r of rows) {
-    if (r.sent) {
-      kept.push(r);
-      continue;
-    }
+  const time = (r) => Date.parse(r.scrapedAt) || 0;
+  const newestFirst = rows
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => !r.sent)
+    .sort((a, b) => time(b.r) - time(a.r) || b.i - a.i);
+  const drop = new Set();
+  for (const { r } of newestFirst) {
     const phones = r.phones || [];
     if (phones.length && phones.some((ph) => seen.has(ph))) {
-      removed++;
+      drop.add(r);
       continue;
     }
     for (const ph of phones) seen.add(ph);
-    kept.push(r);
   }
+  const removed = drop.size;
+  const kept = rows.filter((r) => !drop.has(r));
   if (removed) {
-    const keptSet = new Set(kept);
-    for (const r of rows) if (!keptSet.has(r)) bury(r);
+    for (const r of drop) bury(r);
     cache = kept;
     reindex();
     save();
