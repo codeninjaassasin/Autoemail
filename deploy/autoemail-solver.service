@@ -6,6 +6,8 @@ Wants=network-online.target
 [Service]
 WorkingDirectory=/opt/autoemail
 Environment=PATH=/home/mac/.local/node/bin:/usr/local/bin:/usr/bin:/bin
+# 10 solves at once (overrides SOLVER_SLOTS in .env: dotenv never replaces a set variable)
+Environment=SOLVER_SLOTS=10
 ExecStart=/home/mac/.local/node/bin/node solver/service/server.js
 Restart=on-failure
 RestartSec=10
