@@ -1,7 +1,8 @@
 [Unit]
 Description=Autoemail server + Craigslist scraper (/opt/autoemail)
-After=network-online.target
-Wants=network-online.target
+# captchas go to the solver service (deploy/autoemail-solver.service)
+After=network-online.target autoemail-solver.service
+Wants=network-online.target autoemail-solver.service
 
 [Service]
 WorkingDirectory=/opt/autoemail

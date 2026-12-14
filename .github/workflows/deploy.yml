@@ -29,7 +29,7 @@ jobs:
       - name: Syntax check every JS file
         run: git ls-files '*.js' | xargs -n1 node --check
       - name: Server modules load
-        run: node -e "for (const m of ['./server/config','./server/contacts','./server/posts','./server/proxies','./server/scraper/postScrape','./server/scraper/refresher']) require(m)"
+        run: node -e "for (const m of ['./solver/service/core','./server/scraper/captchaSolve','./server/config','./server/contacts','./server/posts','./server/proxies','./server/scraper/postScrape','./server/scraper/refresher']) require(m)"
 
   deploy:
     needs: check
@@ -74,21 +74,39 @@ jobs:
           set -euo pipefail
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           cd "$APP_DIR"
-          # Keep the installed unit in step with the one in the repo.
-          if ! cmp -s deploy/autoemail.service "$HOME/.config/systemd/user/autoemail.service"; then
-            install -D -m 644 deploy/autoemail.service "$HOME/.config/systemd/user/autoemail.service"
-            systemctl --user daemon-reload
-          fi
+          # Keep the installed units in step with the ones in the repo.
+          changed=0
+          for unit in autoemail autoemail-solver; do
+            if ! cmp -s "deploy/$unit.service" "$HOME/.config/systemd/user/$unit.service"; then
+              install -D -m 644 "deploy/$unit.service" "$HOME/.config/systemd/user/$unit.service"
+              changed=1
+            fi
+          done
+          if [ "$changed" = 1 ]; then systemctl --user daemon-reload; fi
+          systemctl --user enable --quiet autoemail-solver
+          # the solver first: the scraper sends its captchas there
+          systemctl --user restart autoemail-solver
           systemctl --user restart autoemail
 
       - name: Health check
         run: |
           export PATH="$HOME/.local/node/bin:$PATH"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           cd "$APP_DIR"
+          ok=0
           for i in $(seq 1 30); do
-            if node scripts/start-scrape.js --status; then exit 0; fi
+            if node scripts/start-scrape.js --status; then ok=1; break; fi
             sleep 2
           done
-          echo "::error::The server did not come up after the restart."
-          XDG_RUNTIME_DIR="/run/user/$(id -u)" journalctl --user -u autoemail -n 40 --no-pager
+          if [ "$ok" != 1 ]; then
+            echo "::error::The server did not come up after the restart."
+            journalctl --user -u autoemail -n 40 --no-pager
+            exit 1
+          fi
+          for i in $(seq 1 15); do
+            if curl -sf http://127.0.0.1:4990/solver; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "::error::The solver service did not come up after the restart."
+          journalctl --user -u autoemail-solver -n 40 --no-pager
           exit 1

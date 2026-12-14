@@ -1,123 +1,69 @@
 'use strict';
 
-// Solve an hCaptcha on a page that is already open (the ▶ button's visits).
+// Solve an hCaptcha on a page that is already open (scrape and ▶ visits).
 //
+// The solver is its own service (solver/service/server.js, systemd unit
+// autoemail-solver, http://127.0.0.1:4990/solver; SOLVER_URL overrides).
 // The visit's browser runs with a local CDP port. When the reply gate shows a
-// captcha, solver/hcaptcha_solve.py attaches to that browser, finds the
-// visit's tab by window.name, asks hCaptcha for a fresh challenge (it attached
-// late, after the first one loaded) and solves it on the SAME tab and proxy.
-// Craigslist's page then sends the token itself and the reply options appear;
-// the visit reads the relay as usual.
-//
-// Engine: HCC_ENGINE=local (SigLIP + Qwen on the LLM gateway) or Gemini, as for
-// the solve test.
-//
-// Several solves at once (local engine): the models (about 3 GB) are loaded
-// once, in solver/local/eye_server.py, and every solve process only drives its
-// tab and sends the rounds there. SOLVER_SLOTS (default 2) solves run in
-// parallel; a visit that hits a captcha while all slots are busy is handled
-// as before (proxy cooled, next proxy). Gemini keeps one slot (its quota).
-// SOLVER_EYE_SERVER=0 goes back to loading the models in each solve, one at a time.
+// captcha, this tags the visit's tab (window.name) and asks the service to
+// solve it: the service attaches to that browser, asks hCaptcha for a fresh
+// challenge and solves it on the SAME tab and proxy. Craigslist's page then
+// sends the token itself and the reply options appear; the visit reads the
+// relay as usual.
 
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PYTHON = path.join(ROOT, 'solver', '.venv', 'bin', 'python');
-const SCRIPT = path.join(ROOT, 'solver', 'hcaptcha_solve.py');
-const EYE_SERVER = path.join(ROOT, 'solver', 'local', 'eye_server.py');
-const CACHE = path.join(ROOT, 'data', 'solver-cache');
-const GATEWAY_STATE = path.join(CACHE, 'local', 'gateway-state.json');
-const LOCAL = process.env.HCC_ENGINE === 'local';
-const SHARED = LOCAL && process.env.SOLVER_EYE_SERVER !== '0';
-const SLOTS = SHARED ? Math.max(1, Number(process.env.SOLVER_SLOTS) || 2) : 1;
-const SOLVE_S = LOCAL ? 480 : 210; // time limit once the challenge is up: up to 60 s for its images, and per round
-// up to 2 brain calls plus the fallback
-const READY_MS = LOCAL ? 180000 : 60000; // local models take a while to load
+const SOLVER_URL = (process.env.SOLVER_URL || 'http://127.0.0.1:4990').replace(/\/+$/, '');
 
-const running = new Map(); // child process -> { url, proxy, startedAt, phase: 'loading' | 'solving' } (top bar)
-let last = null; // { url, proxy, signal, seconds, at } of the latest finished solve
+const running = new Map(); // job id -> { url, proxy, startedAt } (this server's own solves)
+let health = null; // the service's GET /solver answer, refreshed every few seconds
+let healthWhy = 'solver service not reached yet';
 
-// --- the shared eye server -------------------------------------------------
-const eye = { child: null, url: '', state: 'off', why: '', restarts: 0 };
-
-function startEyeServer() {
-  if (!SHARED || eye.child || !fs.existsSync(PYTHON) || !fs.existsSync(EYE_SERVER)) return;
-  eye.state = 'loading';
-  eye.url = '';
-  const child = spawn(PYTHON, [EYE_SERVER, '--port', '0', '--eye', process.env.LOCAL_EYE || 'siglip', '--log-dir', path.join(CACHE, 'local')], { cwd: ROOT, env: solverEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
-  eye.child = child;
-  let out = '';
-  let err = '';
-  child.stdout.on('data', (d) => {
-    out += d;
-    const m = out.match(/"event":\s*"ready",\s*"port":\s*(\d+)/);
-    if (m && eye.state !== 'ready') {
-      eye.url = `http://127.0.0.1:${m[1]}`;
-      eye.state = 'ready';
-      eye.why = '';
-    }
+async function call(method, p, body, timeoutMs = 10000) {
+  const res = await fetch(SOLVER_URL + p, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  child.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
-  child.on('close', (code) => {
-    if (eye.child !== child) return;
-    eye.child = null;
-    eye.url = '';
-    eye.state = 'off';
-    eye.why = `eye server exited (${code}): ${err.split('\n').filter(Boolean).pop() || ''}`.slice(0, 200);
-    console.error('[captcha solver]', eye.why);
-    eye.restarts++;
-    setTimeout(startEyeServer, Math.min(60000, 5000 * eye.restarts)).unref();
-  });
+  const json = await res.json().catch(() => ({}));
+  return { status: res.status, json };
 }
-// The eye server reads its stdin and quits when it closes, so it never outlives this server.
-process.on('exit', () => eye.child && eye.child.kill());
-if (SHARED) setImmediate(startEyeServer);
 
-// The LLM gateway's health as the solvers last saw it (solver/local/brain.py
-// writes it after every call). For the dashboard's "check your endpoint" alert.
-function gatewayState() {
-  if (!LOCAL) return null;
+async function refreshHealth() {
   try {
-    const s = JSON.parse(fs.readFileSync(GATEWAY_STATE, 'utf8'));
-    const down = (s.down_until || 0) * 1000 > Date.now() || (s.down_at || 0) > (s.up_at || 0);
-    return { up: !down, why: s.why || '', downAt: s.down_at ? Math.round(s.down_at * 1000) : null, upAt: s.up_at ? Math.round(s.up_at * 1000) : null };
-  } catch {
-    return { up: null, why: 'not checked yet', downAt: null, upAt: null };
+    const { json } = await call('GET', '/solver', null, 5000);
+    health = json;
+    healthWhy = '';
+  } catch (err) {
+    health = null;
+    healthWhy = `solver service unreachable at ${SOLVER_URL} (${err.cause ? err.cause.code || err.cause.message : err.message})`;
   }
 }
+refreshHealth();
+setInterval(refreshHealth, 5000).unref();
 
-// The solver can run on this server at all (installed and an engine set up),
-// whether or not a slot is free right now.
+// The service can solve at all (reached, installed, an engine set up). Before
+// its first answer this is true, so hCaptcha's calls are routed as for a solve.
 function enabled() {
-  return fs.existsSync(PYTHON) && (LOCAL || !!process.env.GEMINI_API_KEY);
+  return health ? health.enabled !== false : true;
 }
 
 function available() {
-  if (!fs.existsSync(PYTHON)) return { ok: false, why: 'solver not installed (npm run solver:install)' };
-  if (!LOCAL && !process.env.GEMINI_API_KEY) return { ok: false, why: 'no GEMINI_API_KEY and HCC_ENGINE is not local' };
-  if (SHARED && eye.state !== 'ready') return { ok: false, why: eye.state === 'loading' ? 'loading the solver models' : eye.why || 'solver models not loaded' };
-  if (running.size >= SLOTS) return { ok: false, why: SLOTS > 1 ? `all ${SLOTS} solvers are busy` : 'another captcha is being solved' };
+  if (!health) return { ok: false, why: healthWhy };
+  if (!health.ready || health.free === 0) return { ok: false, why: health.why || 'all solvers are busy' };
   return { ok: true };
 }
 
-// Only the variables the solver needs are passed on (never the rest of .env).
-function solverEnv() {
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME };
-  const keys = ['GEMINI_API_KEY', 'HCC_MODEL', 'HCC_FAST_MODEL', 'HCC_THINKING', 'HCC_ENGINE', 'LOCAL_EYE', 'LLM_GATEWAY_URL', 'LLM_GATEWAY_URL_V6', 'LLM_GATEWAY_TOKEN', 'LLM_GATEWAY_MODEL'];
-  for (const k of keys) if (process.env[k]) env[k] = process.env[k];
-  return env;
-}
-
 // Solve the captcha on `page` (its browser must have CDP on `cdpPort`).
-// Returns { started, kill, done } where done resolves to
+// Returns { started, ready, done, kill } where done resolves to
 // { signal: 'success' | 'failure' | 'timeout' | 'no-challenge' | 'error' | ..., message, seconds }.
 // started is false (with a reason) when no solve could start.
-// `gate` ({ service, nonce, siteKey } from Craigslist's init answer) lets the
-// solver draw the hCaptcha widget itself and send Craigslist's captcha, popup
-// and mailto steps when Craigslist's page gave up on its own widget.
+// `gate` ({ service, nonce, siteKey } from Craigslist's init answer): see
+// SOLVER_OWN_WIDGET in solver/service/core.js.
 // Craigslist's reply window: a captcha passed later than this after its init
 // step is refused, so the solve is stopped at REPLY_WINDOW_MS (and not started
 // with less than MIN_LEFT_MS of it left). `reply.initAt()` gives the time of
@@ -134,86 +80,65 @@ async function solveOnPage(page, cdpPort, url, proxy = '', gate = null, reply = 
   };
   if (windowLeft() < MIN_LEFT_MS) return { started: false, why: `Craigslist's 5-minute reply window is nearly over (${Math.max(0, Math.round(windowLeft() / 1000))} s left)` };
   const marker = `solve-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  // claim the slot before the first await, so two visits cannot both take the last one
-  const slot = { url, proxy, startedAt: Date.now(), phase: 'loading' };
-  const claim = {};
-  running.set(claim, slot);
   try {
     await page.evaluate((m) => {
       window.name = m;
     }, marker);
   } catch (err) {
-    running.delete(claim);
     return { started: false, why: `could not tag the tab (${err.message})` };
   }
-  fs.mkdirSync(CACHE, { recursive: true });
-  const args = [SCRIPT, '--cdp', `http://127.0.0.1:${cdpPort}`, '--url', url, '--marker', marker, '--refresh-first', '--cache', CACHE, '--timeout', String(SOLVE_S), '--wait', '60', '--load-wait', '60'];
-  if (SHARED) args.push('--eye-server', eye.url);
-  const env = solverEnv();
-  // Off by default: Craigslist answered our own captcha step with 404 in the
-  // one live test (2026-11-29); the hCaptcha script cache below is the fix in use.
-  if (process.env.SOLVER_OWN_WIDGET === '1' && gate && gate.service && gate.nonce && gate.siteKey) {
-    // through the environment, not the command line (the nonce is a session secret)
-    env.CL_REPLY_SERVICE = gate.service;
-    env.CL_REPLY_NONCE = gate.nonce;
-    env.CL_SITE_KEY = gate.siteKey;
+  let id;
+  try {
+    const { status, json } = await call('POST', '/solver/solve', { cdp: `http://127.0.0.1:${cdpPort}`, url, marker, refreshFirst: true, gate });
+    if (status !== 202 || !json.id) return { started: false, why: json.why || `solver service answered ${status}` };
+    id = json.id;
+  } catch (err) {
+    return { started: false, why: `solver service unreachable (${err.message})` };
   }
-  const child = spawn(PYTHON, args, { cwd: CACHE, env });
-  running.delete(claim);
-  running.set(child, slot);
-  const t0 = slot.startedAt;
-  let stdout = '';
-  let stderr = '';
+  if (health && health.free > 0) health.free--; // until the next health check
+  const slot = { url, proxy, startedAt: Date.now() };
+  running.set(id, slot);
+  const kill = (why) => call('DELETE', `/solver/jobs/${id}?why=${encodeURIComponent(why || 'stopped by the scraper')}`).catch(() => {});
   let onReady;
   const ready = new Promise((r) => (onReady = r));
-  child.stdout.on('data', (d) => {
-    stdout += d;
-    if (/"event":\s*"puzzle"/.test(stdout)) slot.puzzle = true;
-    if (/"event":\s*"ready"/.test(stdout)) {
-      slot.phase = 'solving';
-      onReady(true);
-    }
-  });
-  child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-4000)));
-  const guard = setTimeout(() => child.kill('SIGKILL'), READY_MS + (90 + SOLVE_S + 60) * 1000);
-  let windowOver = false;
-  let passedByItself = false;
-  const windowCheck = setInterval(() => {
-    // Craigslist moved on before the solver saw any puzzle: its own invisible
-    // hCaptcha passed. The solver would wait about 70 s more for a puzzle that
-    // never comes, holding its slot and the relay (seen 2026-11-29: 62 relays).
-    if (!slot.puzzle && reply && reply.passed && reply.passed()) {
-      passedByItself = true;
-      child.kill('SIGKILL');
-      return;
-    }
-    if (windowLeft() > 0) return;
-    windowOver = true;
-    child.kill('SIGKILL');
-  }, 1000);
-  const done = new Promise((resolve) => {
-    child.on('close', (code) => {
-      clearTimeout(guard);
-      clearInterval(windowCheck);
-      onReady(false);
-      running.delete(child);
-      const line = stdout.trim().split('\n').filter((l) => l && !/"event"/.test(l)).pop() || '';
-      let res;
+  let stopped = ''; // why this side stopped the solve
+  const done = (async () => {
+    let fails = 0;
+    for (;;) {
+      let j;
       try {
-        res = JSON.parse(line);
+        ({ json: j } = await call('GET', `/solver/jobs/${id}?wait=1`, null, 15000));
+        fails = 0;
       } catch {
-        res = passedByItself
-          ? { signal: 'passed-by-itself', message: "Craigslist's own hCaptcha passed without a puzzle; solver stopped." }
-          : windowOver
-          ? { signal: 'timeout', message: "Stopped: Craigslist's 5-minute reply window ran out, so a pass would be refused." }
-          : { signal: 'error', message: `Solver exited (${code}) without a result. ${stderr.split('\n').filter(Boolean).slice(-2).join(' ')}`.trim() };
+        if (++fails >= 30) return { signal: 'error', message: 'Lost the solver service during the solve.' };
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
       }
-      res.seconds = Math.round((Date.now() - t0) / 1000);
-      last = { url, proxy, signal: res.signal, message: res.message || '', seconds: res.seconds, at: Date.now() };
-      resolve(res);
-    });
+      if (!j || !j.ok) return { signal: 'error', message: `Solver job lost (${(j && j.why) || 'no answer'}).` };
+      if (j.phase === 'solving' || j.phase === 'done') onReady(true);
+      if (j.status === 'done') return j.result;
+      if (stopped) continue;
+      // Craigslist moved on before the solver saw any puzzle: its own invisible
+      // hCaptcha passed. The solver would wait about 70 s more for a puzzle that
+      // never comes, holding its slot and the relay (seen 2026-11-29: 62 relays).
+      if (!j.puzzle && reply && reply.passed && reply.passed()) {
+        stopped = 'passed-by-itself';
+        kill("Craigslist's own hCaptcha passed");
+      } else if (windowLeft() <= 0) {
+        stopped = 'window';
+        kill("Craigslist's reply window ran out");
+      }
+    }
+  })().then((res) => {
+    onReady(false);
+    running.delete(id);
+    res = res || { signal: 'error', message: 'empty solver result' };
+    if (stopped === 'passed-by-itself') res = { signal: 'passed-by-itself', message: "Craigslist's own hCaptcha passed without a puzzle; solver stopped." };
+    else if (stopped === 'window' && res.signal === 'stopped') res = { signal: 'timeout', message: "Stopped: Craigslist's 5-minute reply window ran out, so a pass would be refused." };
+    res.seconds = Math.round((Date.now() - slot.startedAt) / 1000);
+    return res;
   });
-  return { started: true, ready, done, kill: () => child.kill('SIGKILL') };
+  return { started: true, ready, done, kill: () => kill() };
 }
 
 // hCaptcha's own requests (*.hcaptcha.com): through the visit's proxy first,
@@ -271,11 +196,7 @@ async function fetchStatic(url, headers = {}) {
     throw err;
   }
 }
-if (enabledAtLoad()) setImmediate(() => fetchStatic(API_JS).catch(() => {})); // warm it before the first visit
-
-function enabledAtLoad() {
-  return fs.existsSync(PYTHON) && (LOCAL || !!process.env.GEMINI_API_KEY);
-}
+setImmediate(() => fetchStatic(API_JS).catch(() => {})); // warm it before the first visit
 
 async function routeCaptchaDirect(context, stats = { proxy: 0, direct: 0, pictures: 0, failed: 0 }) {
   await context.route(/^https:\/\/([a-z0-9-]+\.)*hcaptcha\.com\//i, async (route) => {
@@ -434,24 +355,26 @@ function recordSolvedVisit({ source, url, proxy, row, via }) {
   rec.summary = `${rec.message ? `solver said: ${rec.message}; ` : ''}after the solve: ${rec.relay ? 'relay caught' : 'no relay'}; Craigslist reply steps: ${steps || 'none'}; hCaptcha loaded ${via ? `via proxy ${via.proxy}, direct ${via.direct}, pictures direct ${via.pictures}, failed ${via.failed}` : '-'}`;
   return rec;
 }
-
-// For /api/status (the dashboard's top bar). `current` is the longest-running
-// solve (older dashboards show only that one); `active` lists all of them.
+// For /api/status (the dashboard's top bar): the service's health, with this
+// server's own solves as `active`. `current` is the longest-running one (older
+// dashboards show only that one).
 function snapshot() {
   const avail = available();
   const now = Date.now();
-  const active = [...running.values()].sort((a, b) => a.startedAt - b.startedAt).map((c) => ({ url: c.url, proxy: c.proxy, phase: c.phase, seconds: Math.round((now - c.startedAt) / 1000) }));
+  const active = [...running.values()].sort((a, b) => a.startedAt - b.startedAt).map((c) => ({ url: c.url, proxy: c.proxy, phase: 'solving', seconds: Math.round((now - c.startedAt) / 1000) }));
+  const h = health || {};
   return {
-    engine: LOCAL ? 'local' : 'gemini',
-    eye: LOCAL ? process.env.LOCAL_EYE || 'siglip' : null,
-    slots: SLOTS,
-    eyeServer: SHARED ? eye.state : null,
+    service: SOLVER_URL,
+    engine: h.engine || null,
+    eye: h.eye || null,
+    slots: h.slots || 0,
+    eyeServer: h.eyeServer || null,
     ready: avail.ok || running.size > 0,
     why: avail.ok || running.size ? '' : avail.why,
     current: active[0] || null,
     active,
-    last,
-    gateway: gatewayState(),
+    last: h.last || null,
+    gateway: h.gateway || null,
     totals: { ...totals },
   };
 }

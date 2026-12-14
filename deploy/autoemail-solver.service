@@ -1,0 +1,15 @@
+[Unit]
+Description=Autoemail hCaptcha solver service (/opt/autoemail, http://<vm>:4990/solver)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/autoemail
+Environment=PATH=/home/mac/.local/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/mac/.local/node/bin/node solver/service/server.js
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
