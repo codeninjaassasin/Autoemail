@@ -1,12 +1,12 @@
 # Captcha solver service
 
 The hCaptcha solver runs as its own service, `autoemail-solver` (systemd user unit,
-`deploy/autoemail-solver.service`). It listens on `http://<vm>:4990/solver` on all
+`deploy/autoemail-solver.service`). It listens on `http://<vm>:5321/solver` on all
 interfaces, with no key, so keep it on the LAN. Set `SOLVER_PORT` and `SOLVER_HOST`
 in its environment to change where it listens.
 
 The email scraper is one of its callers (`server/scraper/captchaSolve.js`, `SOLVER_URL`,
-default `http://127.0.0.1:4990`). Any other program can call it the same way.
+default `http://127.0.0.1:5321`). Any other program can call it the same way.
 
 ## How it works
 
@@ -24,7 +24,7 @@ its own browser: it attaches to yours over the Chrome DevTools Protocol (CDP).
 3. Ask for a solve:
 
 ```
-POST http://<vm>:4990/solver/solve
+POST http://<vm>:5321/solver/solve
 { "cdp": "http://127.0.0.1:9333", "marker": "job-123", "refreshFirst": true }
 -> 202 { "id": "...", "status": "running", "phase": "loading" }
 -> 503 { "why": "all 2 solvers are busy" }
@@ -33,7 +33,7 @@ POST http://<vm>:4990/solver/solve
 4. Wait for the result, then continue in your tab:
 
 ```
-GET http://<vm>:4990/solver/jobs/<id>?wait=30
+GET http://<vm>:5321/solver/jobs/<id>?wait=30
 -> { "status": "running" | "done", "phase": "loading" | "solving" | "done",
      "puzzle": true, "seconds": 41,
      "result": { "signal": "success", "message": "...", "trace": [...], "rounds": [...] } }
@@ -79,5 +79,5 @@ your IP, so your project continues as normal.
 
 ```
 node solver/service/server.js          # reads the repo's .env (HCC_ENGINE, LLM_GATEWAY_*)
-curl http://127.0.0.1:4990/solver
+curl http://127.0.0.1:5321/solver
 ```

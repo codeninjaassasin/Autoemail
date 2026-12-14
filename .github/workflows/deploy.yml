@@ -104,7 +104,7 @@ jobs:
             exit 1
           fi
           for i in $(seq 1 15); do
-            if curl -sf http://127.0.0.1:4990/solver; then echo; exit 0; fi
+            if curl -sf http://127.0.0.1:5321/solver; then echo; exit 0; fi
             sleep 2
           done
           echo "::error::The solver service did not come up after the restart."

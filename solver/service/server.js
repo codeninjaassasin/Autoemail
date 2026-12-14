@@ -1,7 +1,7 @@
 'use strict';
 
 // The hCaptcha solver as its own service: http://<host>:<SOLVER_PORT>/solver
-// (default port 4990, all interfaces; no key: LAN only).
+// (default port 5321, all interfaces; no key: LAN only).
 //
 // A caller opens the page in its own Chromium with a DevTools port, then:
 //   POST /solver/solve   { cdp, marker?, url?, refreshFirst?, wait? }
@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const express = require('express');
 const core = require('./core');
 
-const PORT = Number(process.env.SOLVER_PORT) || 4990;
+const PORT = Number(process.env.SOLVER_PORT) || 5321;
 const HOST = process.env.SOLVER_HOST || '0.0.0.0';
 const KEEP_MS = 30 * 60 * 1000; // finished jobs stay readable this long
 

@@ -3,7 +3,7 @@
 // Solve an hCaptcha on a page that is already open (scrape and ▶ visits).
 //
 // The solver is its own service (solver/service/server.js, systemd unit
-// autoemail-solver, http://127.0.0.1:4990/solver; SOLVER_URL overrides).
+// autoemail-solver, http://127.0.0.1:5321/solver; SOLVER_URL overrides).
 // The visit's browser runs with a local CDP port. When the reply gate shows a
 // captcha, this tags the visit's tab (window.name) and asks the service to
 // solve it: the service attaches to that browser, asks hCaptcha for a fresh
@@ -16,7 +16,7 @@ const net = require('net');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const SOLVER_URL = (process.env.SOLVER_URL || 'http://127.0.0.1:4990').replace(/\/+$/, '');
+const SOLVER_URL = (process.env.SOLVER_URL || 'http://127.0.0.1:5321').replace(/\/+$/, '');
 
 const running = new Map(); // job id -> { url, proxy, startedAt } (this server's own solves)
 let health = null; // the service's GET /solver answer, refreshed every few seconds
