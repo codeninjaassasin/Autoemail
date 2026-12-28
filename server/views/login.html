@@ -43,8 +43,10 @@
       <div class="brand"><a class="mark-link" href="/" aria-label="autoemail, home"><img class="mark" src="/favicon.svg" width="36" height="36" alt="" /></a><span class="tag">{{TAG}}</span></div>
       <h1>{{HEADING}}</h1>
       <p class="sub">{{SUB}}</p>
+      <label for="user">Username</label>
+      <input id="user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
       <label for="pw">Password</label>
-      <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus />
+      <input id="pw" name="password" type="password" autocomplete="current-password" required />
       <button type="submit" id="go">Sign in</button>
       <div class="err" id="err" role="alert"></div>
       <div class="alt">{{ALT}}</div>
@@ -62,7 +64,7 @@
           fetch(location.pathname, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: document.getElementById('pw').value, next: next }),
+            body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pw').value, next: next }),
           })
             .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
             .then(function (x) {

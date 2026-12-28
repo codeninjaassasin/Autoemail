@@ -173,13 +173,13 @@ function memberOf(req, res) {
 }
 
 // Admin sign-in. Returns { ok } or { error, status }.
-async function login(req, res, password) {
+async function login(req, res, password, username) {
   const ip = clientIp(req);
-  if (lockedOut(ip)) return { status: 429, error: 'Too many wrong passwords. Try again in a few minutes.' };
+  if (lockedOut(ip)) return { status: 429, error: 'Too many failed sign-ins. Try again in a few minutes.' };
   if (!adminPassword.isSet()) return { status: 500, error: 'No admin password is set. Run: npm run admin-password' };
-  if (!(await adminPassword.verify(password))) {
+  if (!(await adminPassword.verify(password, username))) {
     noteFailure(ip);
-    return { status: 401, error: 'Wrong password.' };
+    return { status: 401, error: 'Wrong username or password.' };
   }
   failures.delete(ip);
   const { token } = newSession(req, 'admin');

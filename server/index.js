@@ -42,7 +42,7 @@ const LOGIN_TEXT = {
   TITLE: 'Admin sign in',
   TAG: 'admin',
   HEADING: 'Admin sign in',
-  SUB: 'Enter the admin password to manage sessions.',
+  SUB: 'Enter the admin username and password to manage sessions.',
   DEFAULT_NEXT: '/admin',
   ALT: '<a href="/">Back to the app</a>',
 };
@@ -84,7 +84,7 @@ app.post('/admin/login', async (req, res) => {
   const b = req.body || {};
   let out;
   try {
-    out = await auth.login(req, res, String(b.password || ''));
+    out = await auth.login(req, res, String(b.password || ''), String(b.username || ''));
   } catch (err) {
     console.error('[admin] sign-in failed:', err.message);
     out = { status: 500, error: 'Sign-in failed on the server.' };
