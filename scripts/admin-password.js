@@ -1,7 +1,8 @@
 'use strict';
-// Set or reset the admin password (stored hashed in data/admin.json).
-// Usage: npm run admin-password   (asks twice, input hidden)
-//    or: printf '%s\n' 'new password' | npm run admin-password
+// Set or reset the admin sign-in (password stored hashed in data/admin.json).
+// Usage: npm run admin-password                 (asks for the password twice, input hidden)
+//        npm run admin-password -- --user NAME  (also sets the username)
+//    or: printf '%s\n' 'new password' | npm run admin-password -- --user NAME
 const readline = require('readline');
 const adminPassword = require('../server/adminPassword');
 
@@ -20,6 +21,13 @@ async function fromPipe() {
   return data.replace(/\r?\n$/, '');
 }
 
+const ui = process.argv.indexOf('--user');
+const username = ui > 0 ? process.argv[ui + 1] : undefined;
+if (ui > 0 && !username) {
+  console.error('--user needs a name.');
+  process.exit(1);
+}
+
 (async () => {
   let pw;
   if (process.stdin.isTTY) {
@@ -28,8 +36,9 @@ async function fromPipe() {
   } else {
     pw = await fromPipe();
   }
-  await adminPassword.set(pw);
-  console.log('Admin password saved (hashed) in data/admin.json. Existing admin sessions stay signed in.');
+  await adminPassword.set(pw, username);
+  const user = adminPassword.username();
+  console.log(`Admin sign-in saved in data/admin.json (password hashed${user ? `, username ${user}` : ', no username'}). Existing admin sessions stay signed in.`);
 })().catch((err) => {
   console.error(err.message);
   process.exit(1);
