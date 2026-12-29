@@ -181,11 +181,29 @@ app.get('/oauth/microsoft/callback', async (req, res) => {
   }
 });
 
+// Gmail with a Google app password (IMAP): no OAuth client needed. The
+// sign-in is tried before the account is saved.
+app.post('/api/connect/gmail-app-password', async (req, res) => {
+  const b = req.body || {};
+  const emailAddress = String(b.email || '').trim().toLowerCase();
+  const appPassword = String(b.appPassword || '').replace(/\s+/g, '');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailAddress)) return res.status(400).json({ ok: false, error: 'Enter the Gmail address.' });
+  if (!/^[a-zA-Z]{16}$/.test(appPassword)) return res.status(400).json({ ok: false, error: 'An app password is 16 letters (Google shows it in 4 groups of 4).' });
+  const gmailImap = require('./drafts/gmailImap');
+  try {
+    await gmailImap.verify({ emailAddress, appPassword });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: gmailImap.explain(err) });
+  }
+  const a = accounts.upsert({ provider: 'google', auth: 'app-password', emailAddress, appPassword, tokens: undefined });
+  res.json({ ok: true, account: { id: a.id, provider: a.provider, auth: a.auth, emailAddress: a.emailAddress } });
+});
+
 // Which providers can be connected (credentials present) and the redirect
 // address Google/Microsoft send the browser back to.
 app.get('/api/connect/status', (req, res) =>
   res.json({
-    google: { configured: !!(config.google.clientId && config.google.clientSecret), redirectUri: config.google.redirectUri },
+    google: { configured: !!(config.google.clientId && config.google.clientSecret), redirectUri: config.google.redirectUri, appPassword: true },
     microsoft: { configured: !!(config.microsoft.clientId && config.microsoft.clientSecret), redirectUri: config.microsoft.redirectUri },
   })
 );
@@ -513,6 +531,7 @@ app.get('/api/db-format', (req, res) => {
       record: {
         id: 'uuid',
         provider: '"google" | "microsoft"',
+        auth: '"oauth" (default) | "app-password" (google over IMAP; appPassword holds it)',
         emailAddress: 'string',
         tokens: 'provider token object (google: {access_token, refresh_token, expiry_date}; microsoft: {accessToken, expiresOn})',
         homeAccountId: 'string (microsoft only)',

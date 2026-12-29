@@ -133,6 +133,7 @@ async function checkAccount(account) {
 }
 
 function explain(err) {
+  if (err && (err.authenticationFailed || err.responseText || /imap|ETIMEDOUT|ECONNREFUSED/i.test(String(err.code || '')))) return require('./gmailImap').explain(err);
   const d = err?.response?.data;
   const msg = String(d?.error_description || d?.error?.message || (typeof d?.error === 'string' ? d.error : '') || err?.message || err);
   if (/invalid_grant|invalid_token|unauthori[sz]ed/i.test(msg) || Number(err?.code) === 401) return 'Access expired or was revoked. Connect this account again.';

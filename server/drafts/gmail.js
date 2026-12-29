@@ -2,6 +2,11 @@
 
 const { google } = require('googleapis');
 const googleOauth = require('../oauth/google');
+const imap = require('./gmailImap');
+
+// Accounts connected with a Google app password go through IMAP (gmailImap.js);
+// OAuth-connected ones through the Gmail API.
+const viaImap = (account) => account.auth === 'app-password';
 
 // RFC 2047: a header with non-ASCII text (an em dash, an accent) as base64 UTF-8.
 function encodeHeader(value) {
@@ -57,8 +62,9 @@ async function api(account) {
 
 // Creates a draft only; nothing here sends mail.
 async function createDraft(account, { to, subject, bodyHtml, bodyText }) {
-  const gmail = await api(account);
   const raw = buildRaw({ from: account.emailAddress, to, subject, bodyHtml, bodyText });
+  if (viaImap(account)) return imap.createDraft(account, raw);
+  const gmail = await api(account);
   const res = await gmail.users.drafts.create({
     userId: 'me',
     requestBody: { message: { raw } },
@@ -69,6 +75,7 @@ async function createDraft(account, { to, subject, bodyHtml, bodyText }) {
 // Every draft in the account's Drafts folder: Map draftId -> { messageId }.
 // Read-only; works with the gmail.compose scope the account was connected with.
 async function listDrafts(account) {
+  if (viaImap(account)) return imap.listDrafts(account);
   const gmail = await api(account);
   const present = new Map();
   let pageToken;
@@ -89,6 +96,7 @@ function draftLink(account, entry) {
 // --- Replies (needs the gmail.metadata scope: headers only, no bodies) ---
 const METADATA = 'https://www.googleapis.com/auth/gmail.metadata';
 function canReadReplies(account) {
+  if (viaImap(account)) return true;
   return String(account.tokens?.scope || '').split(/\s+/).includes(METADATA);
 }
 
@@ -111,6 +119,7 @@ const META = { format: 'metadata', metadataHeaders: ['From', 'Subject', 'Date'] 
 
 // The mailbox's current history id: replies are looked for after it.
 async function historyId(account) {
+  if (viaImap(account)) return imap.historyId(account);
   const gmail = await api(account);
   return (await gmail.users.getProfile({ userId: 'me' })).data.historyId;
 }
@@ -118,6 +127,7 @@ async function historyId(account) {
 // Messages added since `startHistoryId`: { historyId, added: [{ id, threadId }] }.
 // A 404 means the id is too old (about a week); the caller starts over.
 async function historySince(account, startHistoryId) {
+  if (viaImap(account)) return imap.historySince(account, startHistoryId);
   const gmail = await api(account);
   const added = [];
   let pageToken;
@@ -133,11 +143,13 @@ async function historySince(account, startHistoryId) {
 }
 
 async function getMessage(account, id) {
+  if (viaImap(account)) return imap.getMessage(account, id);
   const gmail = await api(account);
   return shape((await gmail.users.messages.get({ userId: 'me', id, ...META })).data);
 }
 
 async function threadMessages(account, threadId) {
+  if (viaImap(account)) return imap.threadMessages(account, threadId);
   const gmail = await api(account);
   return ((await gmail.users.threads.get({ userId: 'me', id: threadId, ...META })).data.messages || []).map(shape);
 }

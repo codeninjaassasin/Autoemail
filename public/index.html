@@ -224,7 +224,7 @@
                 <h2>Connected accounts</h2>
                 <ul id="accounts" class="accounts"></ul>
                 <div class="connect">
-                  <a class="btn btn--quiet" href="/connect/google" id="connectGoogle">Connect Gmail</a>
+                  <button class="btn btn--quiet" type="button" id="connectGoogle">Connect Gmail</button>
                   <a class="btn btn--quiet" href="/connect/microsoft" id="connectMicrosoft">Connect Outlook</a>
                 </div>
                 <p class="connect-note" id="connectNote" hidden></p>
@@ -354,6 +354,21 @@
         </section>
       </main>
     </div>
+
+    <dialog id="gmailDialog" class="tpldialog" aria-labelledby="gmailDialogTitle">
+      <form id="gmailForm" method="dialog" novalidate>
+        <h2 id="gmailDialogTitle">Connect Gmail</h2>
+        <p class="dhint">Use a Google app password: Google account &gt; Security &gt; 2-Step Verification &gt; <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>. Make one named "autoemail" and paste the 16 letters here. The app makes drafts in this mailbox and reads the sender and subject of replies; it never sends.</p>
+        <label class="dfield">Gmail address<input id="gmailAddr" type="email" autocomplete="off" spellcheck="false" required /></label>
+        <label class="dfield">App password<input id="gmailPass" type="password" autocomplete="new-password" spellcheck="false" placeholder="xxxx xxxx xxxx xxxx" required /></label>
+        <p class="derr" id="gmailErr" role="alert"></p>
+        <div class="dactions">
+          <span class="dgap"></span>
+          <button id="gmailCancel" class="btn btn--quiet" type="button">Cancel</button>
+          <button id="gmailSave" class="btn btn--primary" type="submit">Connect</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="tplDialog" class="tpldialog" aria-labelledby="tplDialogTitle">
       <form id="tplForm" method="dialog" novalidate>

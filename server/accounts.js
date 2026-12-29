@@ -20,13 +20,16 @@ function load() {
 
 function save(list) {
   ensureDir();
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
+  // tokens and app passwords: readable by this user only
+  fs.writeFileSync(FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
+  fs.chmodSync(FILE, 0o600);
 }
 
 function list() {
   return load().map((a) => ({
     id: a.id,
     provider: a.provider,
+    auth: a.auth || 'oauth',
     emailAddress: a.emailAddress,
   }));
 }

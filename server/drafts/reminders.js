@@ -23,6 +23,7 @@ function provider(account) {
 
 // Token refresh failures mean the person has to connect the account again.
 function explain(err) {
+  if (err && (err.authenticationFailed || err.responseText || /imap|ETIMEDOUT|ECONNREFUSED/i.test(String(err.code || '')))) return require('./gmailImap').explain(err);
   const msg = String(err?.response?.data?.error_description || err?.response?.data?.error || err?.message || err);
   if (/invalid_grant|invalid_token|unauthori[sz]ed|401|reconnect/i.test(msg))
     return 'Access expired or was revoked. Connect this account again.';
