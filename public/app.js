@@ -62,7 +62,7 @@ if (IS_ADMIN) loadAccounts();
   const note = document.getElementById('connectNote');
   const lines = [];
   const missing = [];
-  for (const [key, id, name] of [['google', 'connectGoogle', 'Gmail'], ['microsoft', 'connectMicrosoft', 'Outlook']]) {
+  for (const [key, id, name] of [['microsoft', 'connectMicrosoft', 'Outlook']]) {
     const link = document.getElementById(id);
     if (!s[key].configured) {
       link.removeAttribute('href');
@@ -71,11 +71,9 @@ if (IS_ADMIN) loadAccounts();
       missing.push(name);
     }
   }
-  if (missing.length === 2)
-    lines.push("Gmail and Outlook sign-in aren't set up on this server yet: add their client IDs and secrets to .env, then restart.");
-  else if (missing.length)
+  if (missing.length)
     lines.push(`${missing[0]} sign-in isn't set up on this server yet: add its client ID and secret to .env, then restart.`);
-  const redirect = s.google.configured ? s.google.redirectUri : s.microsoft.configured ? s.microsoft.redirectUri : null;
+  const redirect = s.microsoft.configured ? s.microsoft.redirectUri : null; // Gmail connects with an app password: no redirect
   if (redirect) {
     const back = new URL(redirect);
     if (back.host !== location.host)
@@ -83,6 +81,47 @@ if (IS_ADMIN) loadAccounts();
   }
   note.textContent = lines.join(' ');
   note.hidden = !lines.length;
+})();
+
+// Connect Gmail: address + Google app password, checked by the server (IMAP sign-in).
+(() => {
+  if (!IS_ADMIN) return;
+  const dlg = document.getElementById('gmailDialog');
+  const form = document.getElementById('gmailForm');
+  const err = document.getElementById('gmailErr');
+  const save = document.getElementById('gmailSave');
+  document.getElementById('connectGoogle').addEventListener('click', () => {
+    form.reset();
+    err.textContent = '';
+    save.disabled = false;
+    dlg.showModal();
+    document.getElementById('gmailAddr').focus();
+  });
+  document.getElementById('gmailCancel').addEventListener('click', () => dlg.close());
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    save.disabled = true;
+    save.textContent = 'Checking…';
+    try {
+      const r = await fetch('/api/connect/gmail-app-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: document.getElementById('gmailAddr').value, appPassword: document.getElementById('gmailPass').value }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      dlg.close();
+      loadAccounts();
+      loadReminders();
+      loadAuto();
+    } catch (x) {
+      err.textContent = x.message;
+    } finally {
+      save.disabled = false;
+      save.textContent = 'Connect';
+    }
+  });
 })();
 
 function agoText(iso) {
